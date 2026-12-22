@@ -70,7 +70,7 @@ def install_prerequisites(*, confirmation, runner=_run):
     environment = os.environ.copy()
     environment["DEBIAN_FRONTEND"] = "noninteractive"
     runner(
-        [APT_GET, "install", "--no-install-recommends", "--no-upgrade", "--yes", "--", *missing],
+        [APT_GET, "install", "--no-install-recommends", "--no-upgrade", "--no-remove", "--yes", "--", *missing],
         timeout=COMMAND_TIMEOUT, env=environment,
     )
     verified = package_status(runner=runner)

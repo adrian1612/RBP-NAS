@@ -106,7 +106,12 @@ def create_password(path, password):
 
 
 def verify_password(path, password):
-    encoded_password = validate_password(password) if isinstance(password, str) else b""
+    if not isinstance(password, str):
+        return False
+    try:
+        encoded_password = password.encode("utf-8")
+    except UnicodeError:
+        return False
     target, info = _path_state(path)
     if info is None:
         return False

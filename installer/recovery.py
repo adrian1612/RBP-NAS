@@ -82,8 +82,61 @@ def rollback_transaction(transaction_id, *, confirmation, backup_root=DEFAULT_BA
             raise RecoveryError("Journal target allowlist is outside the fixed RBP-NAS installer roots.")
         if record["state"] not in {"applying", "rollback_failed"}:
             raise RecoveryError(
-                f"Transaction state is '{record['state']}'; only interrupted or rollback_failed transactions may be rolled back."
+                "Transaction state is " + repr(record["state"]) +
+                "; only interrupted or rollback_failed transactions may be rolled back."
             )
+        metadata = record.get("metadata", {})
+        purpose = metadata.get("purpose")
+        if purpose == "service-activation":
+            service = metadata["service"]
+            for command in (
+                [SYSTEMCTL, "disable", "--now", service],
+                [SYSTEMCTL, "daemon-reload"],
+            ):
+                try:
+                    command_result = runner(
+                        command, capture_output=True, text=True,
+                        timeout=RECOVERY_COMMAND_TIMEOUT, check=False,
+                    )
+                except (OSError, subprocess.SubprocessError) as exc:
+                    raise RecoveryError("Unable to stop/disable the RBP-NAS service before file rollback.") from exc
+                if command_result.returncode != 0:
+                    detail = (command_result.stderr or command_result.stdout or "command failed").strip()[:1000]
+                    raise RecoveryError(
+                        "Service cleanup failed; no transaction files were rolled back: " + detail
+                    )
+        elif purpose == "runtime-provision":
+            venv_path = Path(metadata["venv_path"])
+            if venv_path != DEFAULT_RUNTIME_PATH:
+                raise RecoveryError("Runtime transaction path is not the supported default; refusing automatic cleanup.")
+            for parent in (venv_path.parent, venv_path.parent.parent, venv_path.parent.parent.parent):
+                try:
+                    parent_info = parent.lstat()
+                except OSError as exc:
+                    raise RecoveryError("Runtime path parent is unavailable; refusing recursive cleanup.") from exc
+                if not stat.S_ISDIR(parent_info.st_mode) or stat.S_ISLNK(parent_info.st_mode):
+                    raise RecoveryError("Runtime path contains a symlink or non-directory parent.")
+            try:
+                venv_info = venv_path.lstat()
+            except FileNotFoundError:
+                venv_info = None
+            except OSError as exc:
+                raise RecoveryError("Unable to inspect interrupted virtual environment.") from exc
+            if venv_info is not None:
+                if (not stat.S_ISDIR(venv_info.st_mode) or stat.S_ISLNK(venv_info.st_mode)
+                        or venv_info.st_uid != metadata["service_uid"]
+                        or venv_info.st_gid != metadata["service_gid"]
+                        or os.path.ismount(venv_path)):
+                    raise RecoveryError("Interrupted virtual environment ownership or mount state is unsafe; refusing cleanup.")
+                try:
+                    shutil.rmtree(venv_path)
+                    fd = os.open(venv_path.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+                    try:
+                        os.fsync(fd)
+                    finally:
+                        os.close(fd)
+                except OSError as exc:
+                    raise RecoveryError("Unable to remove the installer-created virtual environment; journal retained.") from exc
         result = transaction.recover_transaction(directory, backup_root=backup_root)
     except RecoveryError:
         raise

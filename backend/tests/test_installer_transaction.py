@@ -116,3 +116,119 @@ def test_context_manager_rolls_back_multiple_actions_in_reverse_order(tmp_path):
             raise RuntimeError("simulated")
     assert first.read_text() == "first-old"
     assert second.read_text() == "second-old"
+
+
+
+def test_write_ahead_journal_allows_recovery_after_simulated_process_crash(tmp_path):
+    root = tmp_path / "opt" / "rbp-nas"
+    root.mkdir(parents=True)
+    target = root / "config"
+    target.write_text("before")
+    tx = transaction(tmp_path, root)
+    tx.__enter__()
+    tx.replace_file(target, b"after")
+    journal = Path(tx.backup_dir) / "transaction.json"
+    import json
+    record = json.loads(journal.read_text())
+    assert record["state"] == "applying"
+    assert record["actions"][0]["sha256"]
+    # Simulate a process disappearing: do not invoke context-manager cleanup.
+    recovered = transaction_module.recover_transaction(
+        tx.backup_dir, backup_root=tx.backup_root, allowed_roots=(root,)
+    )
+    assert recovered["state"] == "rolled_back"
+    assert target.read_text() == "before"
+    assert transaction_module.recover_transaction(
+        tx.backup_dir, backup_root=tx.backup_root, allowed_roots=(root,)
+    )["restored"] == 0
+
+
+def test_recovery_removes_new_file_after_interrupted_transaction(tmp_path):
+    root = tmp_path / "opt" / "rbp-nas"
+    root.mkdir(parents=True)
+    target = root / "new.conf"
+    tx = transaction(tmp_path, root)
+    tx.__enter__()
+    tx.replace_file(target, b"new")
+    assert target.read_bytes() == b"new"
+    transaction_module.recover_transaction(
+        tx.backup_dir, backup_root=tx.backup_root, allowed_roots=(root,)
+    )
+    assert not target.exists()
+
+
+def test_recovery_validates_all_backups_before_mutating_any_target(tmp_path):
+    root = tmp_path / "opt" / "rbp-nas"
+    root.mkdir(parents=True)
+    first, second = root / "first", root / "second"
+    first.write_text("first-old")
+    second.write_text("second-old")
+    tx = transaction(tmp_path, root)
+    tx.__enter__()
+    tx.replace_file(first, b"first-new")
+    tx.replace_file(second, b"second-new")
+    (tx.backup_dir / "0001.backup").write_text("tampered")
+    with pytest.raises(transaction_module.TransactionError, match="checksum"):
+        transaction_module.recover_transaction(
+            tx.backup_dir, backup_root=tx.backup_root, allowed_roots=(root,)
+        )
+    assert first.read_text() == "first-new"
+    assert second.read_text() == "second-new"
+
+
+def test_recovery_rejects_tampered_journal_target_before_touching_files(tmp_path):
+    root = tmp_path / "opt" / "rbp-nas"
+    root.mkdir(parents=True)
+    target = root / "config"
+    target.write_text("before")
+    tx = transaction(tmp_path, root)
+    tx.__enter__()
+    tx.replace_file(target, b"after")
+    import json
+    journal = tx.backup_dir / "transaction.json"
+    record = json.loads(journal.read_text())
+    record["actions"][0]["target"] = str(tmp_path / "outside")
+    journal.write_text(json.dumps(record))
+    journal.chmod(0o600)
+    with pytest.raises(transaction_module.TransactionError, match="allowlist"):
+        transaction_module.recover_transaction(
+            tx.backup_dir, backup_root=tx.backup_root, allowed_roots=(root,)
+        )
+    assert target.read_text() == "after"
+
+
+def test_recovery_keeps_journal_retryable_when_restore_fails(tmp_path, monkeypatch):
+    root = tmp_path / "opt" / "rbp-nas"
+    root.mkdir(parents=True)
+    target = root / "config"
+    target.write_text("before")
+    tx = transaction(tmp_path, root)
+    tx.__enter__()
+    tx.replace_file(target, b"after")
+    original_restore = transaction_module.FileTransaction._restore
+
+    def fail_restore(*args, **kwargs):
+        raise OSError("simulated restore failure")
+
+    monkeypatch.setattr(transaction_module.FileTransaction, "_restore", fail_restore)
+    with pytest.raises(transaction_module.TransactionError, match="journal retained"):
+        tx.rollback()
+    import json
+    record = json.loads((tx.backup_dir / "transaction.json").read_text())
+    assert record["state"] == "rollback_failed"
+    monkeypatch.setattr(transaction_module.FileTransaction, "_restore", original_restore)
+    transaction_module.recover_transaction(
+        tx.backup_dir, backup_root=tx.backup_root, allowed_roots=(root,)
+    )
+    assert target.read_text() == "before"
+
+
+def test_backup_root_rejects_symlink_and_unsafe_permissions(tmp_path):
+    root = tmp_path / "opt" / "rbp-nas"
+    root.mkdir(parents=True)
+    real = tmp_path / "real-backups"
+    real.mkdir(mode=0o700)
+    link = tmp_path / "linked-backups"
+    link.symlink_to(real, target_is_directory=True)
+    with pytest.raises(transaction_module.TransactionError, match="real directory"):
+        transaction_module.FileTransaction(link, allowed_roots=(root,)).__enter__()

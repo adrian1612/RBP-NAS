@@ -32,7 +32,7 @@ def _fixture(tmp_path, monkeypatch):
     monkeypatch.setattr(activation.validators, "validate_systemd_candidate", lambda path: {"valid": True})
     monkeypatch.setattr(activation.validators, "validate_sudoers_candidate", lambda path: {"valid": True})
     return {
-        "username": "admin", "confirmation": activation.CONFIRMATION_PHRASE,
+        "username": "admin", "expected_unit_content": unit.read_text(),\n        "confirmation": activation.CONFIRMATION_PHRASE,
         "systemd_dir": systemd, "sudoers_candidate_dir": candidate_dir,
         "sudoers_live_dir": sudoers_live, "environment_path": env,
         "backup_root": backup, "effective_uid": 0,
@@ -132,6 +132,20 @@ def test_activation_refuses_existing_live_policy(tmp_path, monkeypatch):
     args, _, _, _, live_policy = _fixture(tmp_path, monkeypatch)
     live_policy.write_text("existing policy")
     with pytest.raises(activation.ActivationError, match="already exists"):
+        activation.activate_services(**args, runner=Runner(), health_checker=GOOD_HEALTH)
+
+
+def test_activation_refuses_modified_systemd_unit(tmp_path, monkeypatch):
+    args, unit, _, _, _ = _fixture(tmp_path, monkeypatch)
+    unit.write_text(unit.read_text() + "ExecStart=/bin/sh\n")
+    with pytest.raises(activation.ActivationError, match="differs from the verified"):
+        activation.activate_services(**args, runner=Runner(), health_checker=GOOD_HEALTH)
+
+
+def test_activation_rejects_group_writable_environment(tmp_path, monkeypatch):
+    args, _, _, env, _ = _fixture(tmp_path, monkeypatch)
+    env.chmod(0o660)
+    with pytest.raises(activation.ActivationError, match="group-writable"):
         activation.activate_services(**args, runner=Runner(), health_checker=GOOD_HEALTH)
 
 

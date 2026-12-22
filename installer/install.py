@@ -1,8 +1,7 @@
 """Safe RBP-NAS installer coordinator.
 
-The coordinator supports read-only planning, isolated verified staging, and an
-explicit transaction-backed static-payload phase. Package installation,
-systemd/sudoers activation, and service startup remain separate phases.
+The coordinator supports read-only planning, isolated verified staging, transactional
+payload/runtime/configuration phases, and deliberately separate service activation.
 """
 import argparse
 import json
@@ -54,7 +53,7 @@ def build_install_plan(archive_path, checksum_path=None, *, username="admin",
 
     return {
         "product": "RBP-NAS",
-        "mode": "verified-staging-only",
+        "mode": "verified-install-plan",
         "preflight": report,
         "identity": {
             "username": selected_identity.username,
@@ -69,8 +68,12 @@ def build_install_plan(archive_path, checksum_path=None, *, username="admin",
             {"path": "/etc/rbp-nas/identity.json", "purpose": "trusted helper identity"},
             {"path": "/etc/rbp-nas/rbp-nas.env", "purpose": "persistent application secret and runtime settings"},
             {"path": "/var/lib/rbp-nas", "purpose": "service-owned registration state"},
-            {"path": "/etc/systemd/system/rbp-nas.service", "purpose": "dashboard service unit"},
-            {"path": "/etc/sudoers.d/rbp-nas", "purpose": "restricted helper authorization"},
+            {"path": "/etc/rbp-nas/rbp-nas.env", "purpose": "persistent application secret and runtime settings"},
+            {"path": "/etc/rbp-nas/runtime-manifest.json", "purpose": "runtime ownership and dependency record"},
+            {"path": "/var/lib/rbp-nas", "purpose": "service-owned registration state"},
+            {"path": "/opt/rbp-nas/backend/.venv", "purpose": "service-account Python runtime"},
+            {"path": "/etc/systemd/system/rbp-nas.service", "purpose": "validated inactive dashboard service unit"},
+            {"path": "/var/lib/rbp-nas-installer-candidates/sudoers/rbp-nas", "purpose": "validated private inactive sudoers candidate"},
             {"path": "/usr/local/libexec/rbp-nas-storage", "purpose": "storage helper"},
             {"path": "/usr/local/libexec/rbp-nas-samba", "purpose": "Samba helper"},
         ],
@@ -90,7 +93,7 @@ def stage_install(plan, archive_path, destination, *, confirmation):
         raise InstallPlanError(
             f"Explicit owner confirmation required: type '{CONFIRMATION_PHRASE}'. No files were staged."
         )
-    if not isinstance(plan, dict) or plan.get("mode") != "verified-staging-only":
+    if not isinstance(plan, dict) or plan.get("mode") != "verified-install-plan":
         raise InstallPlanError("A valid verified installation plan is required.")
     destination = Path(destination)
     if destination.exists() or destination.is_symlink():
@@ -124,7 +127,7 @@ def stage_install(plan, archive_path, destination, *, confirmation):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Prepare a verified RBP-NAS installation (staging only).")
+    parser = argparse.ArgumentParser(description="Install RBP-NAS in separately confirmed phases; service activation remains disabled.")
     parser.add_argument("--archive", required=True, help="Deployment .tar.gz archive.")
     parser.add_argument("--checksum", help="Detached .sha256 file; defaults to ARCHIVE.sha256.")
     parser.add_argument("--username", default="admin", help="Existing non-root Linux account (default: admin).")

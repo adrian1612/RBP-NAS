@@ -67,7 +67,7 @@ def test_activation_publishes_policy_checks_permissions_starts_and_health_checks
     assert live_policy.read_text() == candidate.read_text()
     assert "NAS_SECRET_KEY=do-not-print" in env.read_text()
     assert "NAS_HOST=127.0.0.1" in env.read_text()
-    assert len([cmd for cmd in runner.commands if cmd[1:4] == ["-n", "-l", "-U"]]) == 7
+    assert len([cmd for cmd in runner.commands if cmd[1:4] == ["-n", "-l", "-U"]]) == 9
     assert ["/usr/bin/systemctl", "enable", "--now", "rbp-nas.service"] in runner.commands
     assert unit.exists()
 

@@ -1,11 +1,12 @@
 import importlib.util
+from importlib.machinery import SourceFileLoader
 from pathlib import Path
 
 import pytest
 
 
 HELPER_PATH = Path(__file__).resolve().parents[1] / "helpers" / "rbp-nas-storage"
-SPEC = importlib.util.spec_from_file_location("rbp_nas_storage_helper_roles", HELPER_PATH)
+SPEC = importlib.util.spec_from_loader("rbp_nas_storage_helper_roles", SourceFileLoader("rbp_nas_storage_helper_roles", str(HELPER_PATH)))
 helper = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(helper)
 

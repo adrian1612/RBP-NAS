@@ -1,3 +1,7 @@
+> **Deployment status:** This document describes the current staged, manual deployment of the storage-management foundation. It is **not** the future all-in-one RBP-NAS installer. The current repository does not yet install or manage Syncthing, Tailscale, or PiGallery2 as integrated features. Existing installations of those services must be preserved. See [ARCHITECTURE.md](ARCHITECTURE.md), [REQUIREMENTS.md](REQUIREMENTS.md), and [ROADMAP.md](ROADMAP.md) for the target platform and planned installer.
+>
+> Do not use this guide as evidence that the full platform can be installed on a clean Pi with one command. That capability is a later release gate.
+
 # Production deployment
 
 This guide separates the unprivileged web application from privileged drive and Samba operations. Follow the stages in order; do not install either privileged helper until the web application is running and the spare USB drive has been positively identified.

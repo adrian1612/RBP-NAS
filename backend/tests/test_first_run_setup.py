@@ -80,3 +80,21 @@ def test_first_run_setup_is_one_time_and_login_uses_hash(tmp_path):
                        headers={"X-CSRF-Token": csrf}).status_code == 401
     assert client.post("/api/login", json={"password": password},
                        headers={"X-CSRF-Token": csrf}).status_code == 200
+
+
+def test_corrupt_existing_credential_store_cannot_be_reinitialized(tmp_path):
+    auth_file = tmp_path / "state" / "auth.json"
+    auth_file.parent.mkdir()
+    auth_file.write_text("not-json")
+    auth_file.chmod(0o600)
+    client = create_app(config={
+        "TESTING": True, "SECRET_KEY": "test-secret",
+        "NAS_ADMIN_PASSWORD": None, "NAS_AUTH_FILE": str(auth_file),
+    }).test_client()
+    session = client.get("/api/session").get_json()
+    assert session["setupRequired"] is False
+    response = client.post("/api/setup", json={
+        "password": "correct horse battery", "confirmation": "correct horse battery",
+    }, headers={"X-CSRF-Token": session["csrfToken"]})
+    assert response.status_code == 503
+    assert auth_file.read_text() == "not-json"

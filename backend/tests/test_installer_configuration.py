@@ -14,7 +14,7 @@ def setup_config_tree(tmp_path):
     systemd = tmp_path / "etc/systemd/system"
     sudoers = tmp_path / "etc/sudoers.d"
     systemd.mkdir(parents=True)
-    sudoers.mkdir(parents=True)
+    sudoers.mkdir(parents=True, mode=0o700)
     backup = tmp_path / "var/lib/rbp-nas-installer-backups"
     backup.parent.mkdir(parents=True)
     return systemd, sudoers, backup
@@ -43,6 +43,7 @@ def test_configuration_is_written_and_validated_but_not_activated(tmp_path, monk
     assert result["state"] == "configuration-installed-and-validated-inactive"
     assert result["systemd_reloaded"] is False
     assert result["sudoers_activated"] is False
+    assert result["sudoers_candidate"] == str(sudoers / "rbp-nas")
     assert result["service_enabled"] is False
     assert result["service_started"] is False
 

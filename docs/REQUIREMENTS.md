@@ -255,4 +255,4 @@ The repository does not yet contain a complete installer or integrated Syncthing
 
 
 ### Installer implementation status update
-The repository now contains read-only preflight, account/path preparation, checksum-verified bounded archive staging, and rollback-capable regular-file transaction primitives. These are preparation components only. The complete host-mutating installer, durable crash recovery, explicit owner confirmation, package installation, systemd/sudoers activation, and post-install verification are still not implemented; no claim of a one-command installer or general compatibility is made.
+The repository now contains read-only preflight, account/path preparation, checksum-verified bounded archive staging, and durable write-ahead regular-file transaction primitives with validated, retryable crash recovery. These are preparation components only. The complete host-mutating installer, explicit owner confirmation, package installation, systemd/sudoers activation, and post-install verification are still not implemented; no claim of a one-command installer or general compatibility is made.

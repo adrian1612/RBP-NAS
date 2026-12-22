@@ -45,6 +45,14 @@ Create the persistent registry directory and protected environment directory:
     sudo install -d -o admin -g admin -m 0750 /var/lib/rbp-nas
     sudo install -d -o root -g admin -m 0750 /etc/rbp-nas
 
+For the current manual deployment, write the selected account name to a root-owned identity file. The privileged helpers resolve its actual UID/GID through the system account database; do not store numeric IDs here:
+
+    printf '%s\\n' '{"username":"admin"}' | sudo tee /etc/rbp-nas/identity.json >/dev/null
+    sudo chown root:root /etc/rbp-nas/identity.json
+    sudo chmod 0644 /etc/rbp-nas/identity.json
+
+This file is host configuration, not a secret. Do not make it writable by the web-service account. The current checked-in unit remains specific to the existing `admin` deployment; the future installer will render `deploy/rbp-nas.service.in` for the selected existing account and installation path.
+
 Create `/etc/rbp-nas/rbp-nas.env` with these values. Generate the secret locally on the Pi with `openssl rand -hex 32`; choose a long, unique admin password yourself. Do not paste either secret into chat or commit them.
 
     NAS_ADMIN_PASSWORD=replace-with-a-long-unique-password
@@ -89,7 +97,7 @@ Keep these values in `/etc/rbp-nas/rbp-nas.env`, never in Git:
 - `NAS_FRONTEND_DIST`: compiled frontend directory.
 - `NAS_COOKIE_SECURE`: enable only when HTTPS is configured.
 
-The service account must be able to read the environment file and write the registry directory. The environment file must not be readable by other users.
+The service account must be able to read the environment file and write the registry directory. The environment file must not be readable by other users. The privileged storage and Samba helpers read the root-owned `/etc/rbp-nas/identity.json`; NTFS/exFAT/FAT ownership is derived from the selected account's actual UID/GID rather than assuming 1000.
 
 ## Stage 2 — Restricted storage helper (explicit installation required)
 

@@ -199,3 +199,13 @@ Installer progress: checksum-verified archive staging and durable write-ahead fi
 - Implemented: existing deployments using the legacy `NAS_ADMIN_PASSWORD` environment setting remain compatible.
 - Still not implemented: login throttling/account lockout, a supported credential reset/recovery flow, sudoers activation, systemd service activation, and post-install verification.
 - No Pi deployment or live service activation was performed.
+
+
+### Transactional service activation milestone
+
+- Implemented: `installer/activation.py` adds a root-only activation phase gated by `ACTIVATE RBP-NAS SERVICES`. It revalidates the systemd unit and private sudoers candidate, verifies the sudoers content is exactly the fixed helper-only policy for the selected account, refuses an existing live RBP-NAS sudoers file, and publishes the policy plus `NAS_HOST` setting in one durable transaction.
+- Implemented: activation validates the live policy with `visudo`, checks all seven documented helper command forms with `sudo -l -U`, reloads systemd, enables/starts the service, checks active state, and verifies the local health endpoint.
+- Implemented: default bind remains loopback. Explicit binding to one private LAN IP is supported; wildcard/public addresses are rejected. Health probing uses the configured bind address.
+- Implemented: injected activation failures exercise rollback of the environment and sudoers policy. If service stop/disable cleanup fails, the transaction journal and partially activated policy/configuration are retained rather than claiming rollback succeeded.
+- Limitation: an installed systemd unit is retained as an inactive artifact after failed activation; independent pre-existing sudo rules for the selected account are not audited by this phase. No real-host systemd/sudo authorization or Raspberry Pi activation test has been run.
+- No Pi deployment or live service activation was performed.

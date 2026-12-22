@@ -114,6 +114,8 @@ def write_candidate(content, original_stat):
         os.chmod(temp_name, original_stat.st_mode & 0o7777)
         os.chown(temp_name, original_stat.st_uid, original_stat.st_gid)
         run(["testparm", "-s", temp_name], timeout=30)
+        if CONFIG.read_text(encoding="utf-8") != content_before_change:
+            raise Refusal("Samba configuration changed during this operation; no changes were applied.")
         if BACKUP.is_symlink() or (BACKUP.exists() and not BACKUP.is_file()):
             raise Refusal("Samba backup path is unsafe.")
         if not BACKUP.exists():

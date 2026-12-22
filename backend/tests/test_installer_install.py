@@ -11,6 +11,7 @@ import pytest
 
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "installer"))
 MODULE_PATH = ROOT / "installer" / "install.py"
 SPEC = importlib.util.spec_from_file_location("rbp_nas_installer_install", MODULE_PATH)
 install_module = importlib.util.module_from_spec(SPEC)

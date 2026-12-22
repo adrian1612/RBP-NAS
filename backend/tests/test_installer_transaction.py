@@ -197,6 +197,67 @@ def test_recovery_rejects_tampered_journal_target_before_touching_files(tmp_path
     assert target.read_text() == "after"
 
 
+def test_recovery_refuses_to_overwrite_user_changes_after_interruption(tmp_path):
+    root = tmp_path / "opt" / "rbp-nas"
+    root.mkdir(parents=True)
+    first, second = root / "first", root / "second"
+    first.write_text("first-old")
+    second.write_text("second-old")
+    tx = transaction(tmp_path, root)
+    tx.__enter__()
+    tx.replace_file(first, b"first-new")
+    tx.replace_file(second, b"second-new")
+    second.write_text("user change after interruption")
+    with pytest.raises(transaction_module.TransactionError, match="changed after interruption"):
+        transaction_module.recover_transaction(
+            tx.backup_dir, backup_root=tx.backup_root, allowed_roots=(root,)
+        )
+    assert first.read_text() == "first-new"
+    assert second.read_text() == "user change after interruption"
+
+
+def test_recovery_refuses_to_delete_modified_created_file(tmp_path):
+    root = tmp_path / "opt" / "rbp-nas"
+    root.mkdir(parents=True)
+    target = root / "created"
+    tx = transaction(tmp_path, root)
+    tx.__enter__()
+    tx.replace_file(target, b"installer content")
+    target.write_text("user content added after interruption")
+    with pytest.raises(transaction_module.TransactionError, match="changed after interruption"):
+        transaction_module.recover_transaction(
+            tx.backup_dir, backup_root=tx.backup_root, allowed_roots=(root,)
+        )
+    assert target.read_text() == "user content added after interruption"
+
+
+def test_recovery_accepts_existing_file_that_was_not_replaced_before_crash(tmp_path):
+    root = tmp_path / "opt" / "rbp-nas"
+    root.mkdir(parents=True)
+    target = root / "existing"
+    target.write_text("original")
+    tx = transaction(tmp_path, root)
+    tx.__enter__()
+    # Simulate a crash after the durable intent but before atomic replacement.
+    original = target.read_bytes()
+    backup = tx.backup_dir / "0000.backup"
+    backup.write_bytes(original)
+    import hashlib
+    action = {
+        "kind": "file", "target": str(target), "backup": "0000.backup",
+        "created": False, "uid": target.stat().st_uid, "gid": target.stat().st_gid,
+        "mode": 0o644, "sha256": hashlib.sha256(original).hexdigest(),
+        "new_sha256": hashlib.sha256(b"replacement").hexdigest(),
+    }
+    tx._actions.append(action)
+    transaction_module._atomic_json(tx.backup_dir, tx._record())
+    result = transaction_module.recover_transaction(
+        tx.backup_dir, backup_root=tx.backup_root, allowed_roots=(root,)
+    )
+    assert result["state"] == "rolled_back"
+    assert target.read_text() == "original"
+
+
 def test_recovery_keeps_journal_retryable_when_restore_fails(tmp_path, monkeypatch):
     root = tmp_path / "opt" / "rbp-nas"
     root.mkdir(parents=True)

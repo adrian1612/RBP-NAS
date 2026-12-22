@@ -4,6 +4,7 @@
 Install root-owned as /usr/local/libexec/rbp-nas-samba. The web process may
 invoke only this fixed helper through a narrow sudoers rule.
 """
+import errno
 import hashlib
 import json
 import os
@@ -45,8 +46,13 @@ def target_for(name, check_target=True):
     if not NAME_RE.fullmatch(name) or name.endswith((".", " ")):
         raise Refusal("Invalid registered drive name.")
     target = MOUNT_ROOT / name
-    if MOUNT_ROOT.is_symlink() or (check_target and target.is_symlink()):
-        raise Refusal("Managed mount paths must not be symlinks.")
+    try:
+        if MOUNT_ROOT.is_symlink() or (check_target and target.is_symlink()):
+            raise Refusal("Managed mount paths must not be symlinks.")
+    except OSError as exc:
+        if exc.errno == errno.ENOTCONN:
+            raise Refusal("Drive mount is stale or disconnected. Unmount it normally, then mount it again.") from exc
+        raise
     if MOUNT_ROOT.exists() and target.parent.resolve(strict=True) != MOUNT_ROOT.resolve(strict=True):
         raise Refusal("Unsafe managed mount path.")
     return target
@@ -184,7 +190,7 @@ def main(argv):
             if not MOUNT_ROOT.is_dir() or not target.is_dir():
                 raise Refusal("Managed mount directory is unavailable.")
         except OSError as exc:
-            if exc.errno == 107:  # ENOTCONN on Linux
+            if exc.errno == errno.ENOTCONN:
                 raise Refusal("Drive mount is stale or disconnected. Unmount it normally, then mount it again.") from exc
             raise
         verify_mounted(uuid, target)

@@ -41,7 +41,7 @@ def test_missing_account_fails_without_creating_or_substituting():
 
 
 def test_root_account_is_rejected():
-    with pytest.raises(identity_module.IdentityError, match="root account"):
+    with pytest.raises(identity_module.IdentityError, match="root or an invalid"):
         identity_module.resolve_service_identity(
             "root", user_lookup=lambda _: account("root", uid=0),
             group_lookup=lambda _: group("root", gid=0),

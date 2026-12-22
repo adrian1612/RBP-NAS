@@ -207,7 +207,6 @@ export default function App() {
                {registration.share_enabled&&<button onClick={()=>void manageShare(drive.uuid!,"disable",registration.name)} disabled={storageBusy!==null} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700 disabled:opacity-50">{storageBusy===drive.uuid?"Working…":"Disable network share"}</button>}
              </div>
              {registration.share_enabled&&<p className="mt-2 text-xs text-emerald-700">Share active: {registration.share_name}. Disable it before unmounting.</p>}
-             </div>
            </div>}
          </article>;
        })}</div>}

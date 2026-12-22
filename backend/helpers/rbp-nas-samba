@@ -39,8 +39,8 @@ def target_for(name):
     if not NAME_RE.fullmatch(name) or name.endswith((".", " ")):
         raise Refusal("Invalid registered drive name.")
     target = MOUNT_ROOT / name
-    if MOUNT_ROOT.is_symlink():
-        raise Refusal("Managed mount root must not be a symlink.")
+    if MOUNT_ROOT.is_symlink() or target.is_symlink():
+        raise Refusal("Managed mount paths must not be symlinks.")
     if MOUNT_ROOT.exists() and target.parent.resolve(strict=True) != MOUNT_ROOT.resolve(strict=True):
         raise Refusal("Unsafe managed mount path.")
     return target
@@ -112,7 +112,7 @@ def write_candidate(content, original_stat):
         os.chmod(temp_name, original_stat.st_mode & 0o7777)
         os.chown(temp_name, original_stat.st_uid, original_stat.st_gid)
         run(["testparm", "-s", temp_name], timeout=30)
-        if BACKUP.is_symlink():
+        if BACKUP.is_symlink() or (BACKUP.exists() and not BACKUP.is_file()):
             raise Refusal("Samba backup path is unsafe.")
         if not BACKUP.exists():
             shutil.copy2(CONFIG, BACKUP)

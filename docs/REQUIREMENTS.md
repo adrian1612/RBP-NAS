@@ -86,7 +86,7 @@ The current Raspberry Pi 3 Model B is a development and resource-constrained tes
 - Use Waitress, not Flask's development server.
 - Default to loopback binding; allow explicit trusted-LAN binding through configuration.
 - Store the persistent session secret and registration registry outside the repository.
-- Run as an unprivileged service account.
+- Run as an unprivileged service account selected from an existing Linux account (default `admin`); resolve its actual UID and primary GID rather than assuming 1000. The installer renders systemd `User=`/`Group=` values and writes the account name to root-owned host configuration consumed by privileged helpers.
 - The systemd address-family sandbox must allow `AF_NETLINK`; Samba uses it to discover host interfaces during configuration validation and reload. Privileged helpers inherit this restriction.
 
 ### Drive registration — metadata only
@@ -140,7 +140,7 @@ Formatting, partitioning, filesystem repair, RAID, LVM, ZFS, encryption manageme
 5. Never overwrite existing files, shares, mount paths, or user data.
 6. Restrict managed paths to a configured root; reject traversal and symlink escapes.
 7. Validate friendly names and reject shell/Samba configuration injection.
-8. Web process must not run as root. Future privileged actions require a narrowly scoped helper with fixed commands and validated arguments; no unrestricted sudo or arbitrary command execution.
+8. Web process must not run as root. Future privileged actions require a narrowly scoped helper with fixed commands and validated arguments; no unrestricted sudo or arbitrary command execution. Privileged helpers must resolve the selected account from root-owned host configuration and the system account database; they must never trust account names or numeric UID/GID values from browser/API requests.
 9. Use subprocess argument arrays, timeouts, and no shell interpolation.
 10. Back up config, validate before applying, and roll back on failure.
 11. Before unmount, close only the selected drive's disabled managed SMB share sessions; preserve every other share/session. Refuse uncertain or still-busy unmounts; never force or lazy-unmount by default.

@@ -32,6 +32,24 @@ def test_boot_partition_is_protected():
     assert drive["mountpoints"] == ["/boot/firmware"]
 
 
+def test_root_mount_is_protected():
+    payload = {"blockdevices": [{"name": "mmcblk0", "children": [{
+        "name": "mmcblk0p2", "path": "/dev/mmcblk0p2", "type": "part",
+        "mountpoints": ["/"],
+    }]}]}
+    drive = parse_lsblk(json.dumps(payload))[0]
+    assert drive["status"] == "protected"
+
+
+def test_managed_usb_mount_is_mounted_not_protected():
+    payload = {"blockdevices": [{"name": "sdb", "rm": True, "children": [{
+        "name": "sdb1", "path": "/dev/sdb1", "type": "part",
+        "mountpoints": ["/mnt/rbp-nas/Ultra"],
+    }]}]}
+    drive = parse_lsblk(json.dumps(payload))[0]
+    assert drive["status"] == "mounted"
+
+
 def test_existing_homelab_data_drive_is_protected():
     payload = {"blockdevices": [{
         "name": "sda", "children": [{

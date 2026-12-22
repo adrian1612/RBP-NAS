@@ -8,11 +8,15 @@ import json
 import os
 import pwd
 import re
+import stat
 import subprocess
 import sys
 from pathlib import Path
 
 MOUNT_ROOT = Path("/mnt/rbp-nas")
+ROLE_ROOT = MOUNT_ROOT / "roles"
+ROLE_ID_RE = re.compile(r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$")
+DATASET_SEGMENT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.-]{0,63}$")
 IDENTITY_CONFIG = Path("/etc/rbp-nas/identity.json")
 DEFAULT_SERVICE_USER = "admin"
 USERNAME_RE = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
@@ -152,6 +156,107 @@ def unmount():
     print("unmounted")
 
 
+def role_args(role_id, uuid, filesystem, dataset):
+    if not isinstance(role_id, str) or len(role_id) > 48 or not ROLE_ID_RE.fullmatch(role_id):
+        raise Refusal('Invalid logical role ID.')
+    if not isinstance(uuid, str) or not UUID_RE.fullmatch(uuid) or filesystem not in FILESYSTEMS:
+        raise Refusal('Invalid backing filesystem identity.')
+    if not isinstance(dataset, str) or len(dataset) > 512 or dataset.startswith('/') or chr(92) in dataset or chr(0) in dataset:
+        raise Refusal('Invalid relative dataset path.')
+    parts = [] if dataset in ('', '.') else dataset.split('/')
+    if any(part in ('', '.', '..') or not DATASET_SEGMENT_RE.fullmatch(part) or part.endswith(('.', ' ')) for part in parts):
+        raise Refusal('Dataset path contains an unsafe directory name.')
+    return parts
+
+def role_target(role_id):
+    for directory in (MOUNT_ROOT, ROLE_ROOT):
+        if directory.exists() or directory.is_symlink():
+            info = directory.lstat()
+            if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or stat.S_IMODE(info.st_mode) & 0o022:
+                raise Refusal('Logical role mount parent is unsafe.')
+        else:
+            directory.mkdir(mode=0o755)
+    target = ROLE_ROOT / role_id
+    if target.is_symlink():
+        raise Refusal('Logical role target must not be a symlink.')
+    if not target.exists():
+        target.mkdir(mode=0o000)
+        os.chmod(target, 0o000)
+    info = target.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or stat.S_IMODE(info.st_mode) != 0:
+        raise Refusal('Logical role target is not a protected root-owned directory.')
+    if any(target.iterdir()):
+        raise Refusal('Logical role target contains data; refusing to hide it.')
+    return target
+
+def role_backing(uuid, filesystem, parts):
+    result = host_run(['lsblk', '--json', '--tree', '--output', 'PATH,TYPE,FSTYPE,UUID,MAJ:MIN,RM,RO,MOUNTPOINTS'])
+    devices = json.loads(result.stdout).get('blockdevices')
+    if not isinstance(devices, list):
+        raise Refusal('Unable to verify backing storage.')
+    found = [(disk, part) for disk in devices for part in (disk.get('children') or [])
+             if part.get('type') == 'part' and part.get('uuid') == uuid]
+    if len(found) != 1:
+        raise Refusal('Backing filesystem is missing or ambiguous.')
+    disk, part = found[0]
+    if not disk.get('rm') or part.get('ro') or part.get('fstype') != filesystem:
+        raise Refusal('Backing filesystem is not the expected writable removable volume.')
+    major_minor = part.get('maj:min')
+    if not isinstance(major_minor, str) or not re.fullmatch(r'[0-9]+:[0-9]+', major_minor):
+        raise Refusal('Backing kernel device identity is unavailable.')
+    points = [p for p in (part.get('mountpoints') or []) if p]
+    if len(points) != 1 or not points[0].startswith('/') or points[0] == '/':
+        raise Refusal('Backing filesystem must have exactly one discovered mountpoint.')
+    backing = Path(points[0])
+    source = host_run(['findmnt', '--noheadings', '--output', 'SOURCE', '--target', str(backing)]).stdout.strip()
+    expected = run(['readlink', '-f', '/dev/disk/by-uuid/' + uuid]).stdout.strip()
+    if not source or not expected or os.path.realpath(source) != expected:
+        raise Refusal('Backing mount source does not match the expected UUID.')
+    dataset = backing.joinpath(*parts)
+    try:
+        root_real, dataset_real = os.path.realpath(backing), os.path.realpath(dataset)
+        if os.path.commonpath([root_real, dataset_real]) != root_real or not dataset.is_dir():
+            raise Refusal('Selected dataset is not a directory beneath the backing filesystem.')
+    except (OSError, ValueError) as exc:
+        raise Refusal('Selected dataset is unavailable.') from exc
+    dataset_source = host_run(['findmnt', '--noheadings', '--output', 'SOURCE', '--target', str(dataset)]).stdout.strip()
+    if not dataset_source or os.path.realpath(dataset_source) != expected:
+        raise Refusal('Selected dataset is not on the expected backing filesystem.')
+    return dataset, major_minor, expected
+
+def verify_role_mount(target, major_minor, expected):
+    result = host_run(['findmnt', '--noheadings', '--output', 'MAJ:MIN,SOURCE', '--target', str(target)])
+    fields = result.stdout.strip().split()
+    if len(fields) != 2 or fields[0] != major_minor or os.path.realpath(fields[1]) != expected:
+        raise Refusal('Stable role mount identity does not match the expected backing filesystem.')
+
+def role_mount(role_id, uuid, filesystem, dataset):
+    parts = role_args(role_id, uuid, filesystem, dataset)
+    target = role_target(role_id)
+    source, major_minor, expected = role_backing(uuid, filesystem, parts)
+    current = host_run(['findmnt', '--noheadings', '--output', 'TARGET', '--target', str(target)]).stdout.strip()
+    if current == str(target):
+        verify_role_mount(target, major_minor, expected)
+        print('already-mounted')
+        return
+    host_run(['mount', '--bind', str(source), str(target)])
+    verify_role_mount(target, major_minor, expected)
+    print('mounted')
+
+def role_unmount(role_id, uuid, filesystem, dataset):
+    parts = role_args(role_id, uuid, filesystem, dataset)
+    target = role_target(role_id)
+    _, major_minor, expected = role_backing(uuid, filesystem, parts)
+    verify_role_mount(target, major_minor, expected)
+    host_run(['umount', '--', str(target)])
+    current = host_run(['findmnt', '--noheadings', '--output', 'TARGET', '--target', str(target)]).stdout.strip()
+    if current == str(target):
+        raise Refusal('Logical role mount remained active after unmount.')
+    info = target.lstat()
+    if stat.S_IMODE(info.st_mode) != 0 or not stat.S_ISDIR(info.st_mode):
+        raise Refusal('Unmounted role target is not protected against fallback writes.')
+    print('unmounted')
+
 def main(argv):
     global UUID, FS, NAME
     if os.geteuid() != 0:
@@ -159,6 +264,13 @@ def main(argv):
     if argv == ["inventory"]:
         result = host_run(["lsblk", "--json", "--bytes", "--tree", "--output", "NAME,PATH,SIZE,TYPE,FSTYPE,LABEL,UUID,MAJ:MIN,MOUNTPOINTS,TRAN,RM,RO,MODEL,SERIAL"])
         print(result.stdout, end="")
+        return
+    if len(argv) == 5 and argv[0] in {"role-mount", "role-unmount"}:
+        operation, role_id, role_uuid, role_fs, role_dataset = argv
+        if operation == "role-mount":
+            role_mount(role_id, role_uuid, role_fs, role_dataset)
+        else:
+            role_unmount(role_id, role_uuid, role_fs, role_dataset)
         return
     if len(argv) != 4 or argv[0] not in {"mount", "unmount"}:
         raise Refusal("Invalid helper request.")

@@ -113,6 +113,7 @@ def install_core_payload(package_root, service_identity, *, confirmation,
         raise PayloadInstallError("Installer directories must be normalized absolute paths.")
     if app_dir.exists() or app_dir.is_symlink():
         raise PayloadInstallError("Application destination already exists; refusing to merge or overwrite it.")
+    _safe_directory(app_dir.parent, required_owner=os.geteuid())
     _safe_directory(config_dir.parent, required_owner=os.geteuid())
     _safe_directory(libexec_dir, required_owner=os.geteuid())
     if config_dir.exists():

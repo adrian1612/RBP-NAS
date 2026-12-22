@@ -1,0 +1,167 @@
+---
+name: rbp-nas-product-engineering
+description: Build, maintain, test, and release RBP-NAS as a safe, reusable Raspberry Pi NAS product. Use whenever working in the RBP-NAS repository, its installer, dashboard, storage management, Samba, Syncthing, Tailscale, PiGallery2, documentation, testing, upgrades, or recovery.
+---
+
+# RBP-NAS Product Engineering Skill
+
+## Mission
+
+Deliver RBP-NAS as a reusable product that another Raspberry Pi owner can install, configure, operate, upgrade, and recover—not merely as software that works on the original development Pi.
+
+The product goal, scope, requirements, implementation boundaries, and acceptance criteria are defined in `docs/REQUIREMENTS.md`. Treat that document as the product source of truth.
+
+## Required reading
+
+Before planning or changing code, read the relevant current repository documents:
+
+1. `docs/REQUIREMENTS.md` — product requirements, safety rules, current implementation boundary, and acceptance criteria.
+2. `docs/ARCHITECTURE.md` — architecture and component responsibilities.
+3. `docs/ROADMAP.md` — delivery priorities and implementation sequence.
+4. The relevant specialist document, such as `docs/INSTALLER-DESIGN.md` or `docs/DEPLOYMENT.md`.
+
+Do not assume that a planned feature is implemented. Check the current source, tests, and documentation. Keep claims about implemented, partially implemented, and planned behavior distinct.
+
+## Product priorities
+
+Prioritize work in this order:
+
+1. Preserve user data, existing services, and system integrity.
+2. Complete a repeatable, safe installation and first-run experience for a fresh supported Raspberry Pi.
+3. Complete the reliable core: authentication, dashboard, storage discovery, adoption, mount/unmount, and Samba.
+4. Implement stable logical storage roles and safe drive replacement.
+5. Integrate Syncthing, Tailscale, and PiGallery2 while preserving existing installations.
+6. Complete upgrades, backup, restore, recovery, diagnostics, and compatibility coverage.
+
+Do not spend time polishing the current development Pi at the expense of reusable product requirements. Use the current Pi as a validation environment, not as the only supported target.
+
+## Non-negotiable safety rules
+
+- Never format, repartition, wipe, or automatically repair a filesystem.
+- Never delete, overwrite, or silently migrate user data.
+- Discovery and preflight must be read-only.
+- Require explicit owner confirmation before adopting storage or changing existing service configuration.
+- Never identify a persistent drive by `/dev/sdX`; verify stable filesystem identity such as UUID.
+- Never let a dependent service write into an empty mountpoint on the Raspberry Pi root filesystem when its backing drive is missing.
+- Preserve unrelated Samba shares, Syncthing configuration, device identities, folder IDs, PiGallery2 libraries, and Tailscale enrollment.
+- Do not recursively chown existing user data to solve access problems.
+- Never use force or lazy unmount as a routine workaround.
+- The web application must not run as root. Use narrowly scoped privileged helpers with strict validation.
+- Never trust usernames, UID/GID values, filesystem paths, or commands supplied by browser requests.
+- Keep secrets out of source control, logs, test output, and frontend responses.
+- When state or device identity is uncertain, fail closed and explain why.
+
+If a proposed change conflicts with a requirement or guardrail, stop and resolve the conflict before implementation. Do not weaken a safety rule just to make a test pass.
+
+## Working method
+
+### 1. Establish the actual state
+
+- Inspect the relevant repository files, tests, history, and CI before asking the user to run diagnostic commands.
+- Prefer existing documentation and official upstream documentation over speculative inspection.
+- Inspect only the code paths needed to answer the current question.
+- Reuse existing abstractions and helper interfaces where practical.
+- Do not repeat diagnostics that the repository or previous verified results already answer.
+- For external integration behavior, consult the upstream project's current official documentation and record relevant version or compatibility assumptions.
+
+### 2. Define the change
+
+Before editing, identify:
+
+- The requirement IDs affected.
+- Current behavior and implementation location.
+- Expected behavior.
+- Safety and compatibility impact.
+- Failure modes.
+- Required regression tests.
+- Documentation that must change.
+
+Keep the change focused. Do not bundle unrelated refactors.
+
+### 3. Implement safely
+
+- Work directly on the repository's `main` branch; do not create a branch unless the owner explicitly asks.
+- Preserve public API and helper interfaces unless a documented change is necessary.
+- Make operations idempotent where possible.
+- Validate input at every trust boundary.
+- Use fixed executable paths or argument arrays, bounded timeouts, and no shell interpolation for privileged operations.
+- Back up existing configuration, validate candidate configuration, apply atomically where possible, and roll back on failure.
+- Keep installer, upgrade, and recovery paths safe to rerun.
+- Do not deploy experimental or partially verified changes to the user's Raspberry Pi.
+
+### 4. Test every change
+
+Every bug or failure must lead to a root-cause explanation and a regression test or documented prevention rule.
+
+Run the relevant checks, then the complete available suite:
+
+- Backend pytest suite.
+- Frontend unit tests.
+- Frontend TypeScript and production build.
+- Installer and privileged-helper tests.
+- GitHub Actions CI.
+
+Mock operating-system commands and hardware in CI. Tests must not require root, physical disks, credentials, or a Raspberry Pi unless a separate hardware test is explicitly intended.
+
+For hardware-dependent behavior, distinguish automated test evidence from actual Pi validation.
+
+### 5. Verify before claiming completion
+
+Do not say a fix or feature is complete merely because code was edited or a command returned success.
+
+Verify:
+- Tests cover the intended behavior and failure paths.
+- Existing safety behavior remains intact.
+- Documentation matches actual implementation.
+- CI is green for the exact commit.
+- Deployment is verified separately when deployment was part of the task.
+
+Report any unverified hardware behavior, incomplete acceptance criteria, or remaining limitations explicitly.
+
+## Account and installation identity rules
+
+- Default Linux account is `admin`.
+- The installer may allow selection of another existing account.
+- Detect the selected account's actual UID and primary GID; never assume 1000.
+- Do not silently create or substitute a missing account.
+- The selected account is the default Samba identity unless a separately supported configuration explicitly says otherwise.
+- Privileged helpers must consume trusted root-controlled configuration, not identity values from HTTP requests.
+- Keep application files, configuration, runtime state, and user storage appropriately separated.
+- systemd `User=` and `Group=` values must be rendered and validated during installation; do not assume systemd expands arbitrary environment variables in those fields.
+- Respect filesystem-specific permission behavior. NTFS/exFAT/FAT mount ownership options do not apply to ext4's on-disk ownership model.
+
+## Integration rules
+
+### Samba
+Only manage RBP-NAS-owned shares and clearly marked configuration. Validate candidate configuration before applying it. Preserve unrelated shares and sessions. Verify the expected UUID and mountpoint before allowing access.
+
+### Syncthing
+Detect the actual service mode and configuration location. Preserve device identities, keys, folder IDs, folder types, ignore rules, paths, and peer relationships. Never silently change sync direction or trust.
+
+### Tailscale
+Use supported installation and authorization flows. Require explicit owner authorization. Never log, commit, or expose reusable auth keys. Tailscale does not bypass RBP-NAS authentication.
+
+### PiGallery2
+Preserve existing configuration, library identity, thumbnails, and metadata. Map libraries to logical storage roles. Prevent indexing or writing to a missing drive's bare mountpoint. Make indexing resource-aware and user-controlled.
+
+## Documentation discipline
+
+- Update `docs/REQUIREMENTS.md` when product requirements, acceptance criteria, safety rules, or implementation boundaries change.
+- Update architecture, installer, deployment, integration, testing, and roadmap documents when affected.
+- Clearly label implemented, partially implemented, and planned functionality.
+- Record compatibility assumptions and upstream documentation links.
+- Avoid duplicating the full requirements in this skill; link back to the canonical document.
+
+## Response and collaboration style
+
+- Be direct and practical. Explain the reason for a proposed change briefly.
+- Prefer repository inspection and automated verification over asking the user to run repeated diagnostic commands.
+- When a Pi command is genuinely required, give a safe, copyable command and explain what it verifies. Avoid combining unrelated actions into one opaque command.
+- Never ask the user to paste passwords, secret keys, Tailscale auth keys, or other credentials.
+- State exactly what changed, what tests ran, whether CI passed, and what remains unverified.
+- Do not claim success before verification.
+- Ask only for a decision that is genuinely needed to proceed; do not ask the user to reconfirm documented requirements.
+
+## Definition of product completion
+
+RBP-NAS is not complete merely because the dashboard runs on the development Pi. It is complete when another owner with a supported Raspberry Pi can follow the documented installation path, complete guided setup, safely adopt storage, use selected integrations, manage the NAS from the browser, upgrade it without losing configuration, and recover from common failures—while all documented acceptance criteria pass.

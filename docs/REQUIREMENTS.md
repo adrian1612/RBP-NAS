@@ -187,8 +187,9 @@ The current implementation status and full phase sequence are maintained in [ROA
 These requirements describe the target product. They are not claims that all integrations are implemented today.
 
 ### Storage roles and drive replacement
-- Separate physical filesystem UUID, logical storage role, user-facing display name, and dataset path.
-- Services must consume stable logical role/dataset paths rather than device paths, drive labels, USB ports, or mutable display names.
+- Separate physical filesystem UUID, logical storage role, user-facing display name, and dataset path. The first metadata-only role registry and authenticated read/create API are implemented; role mounts, role replacement, and service consumption are not yet active.
+- Use stable service paths under `/mnt/rbp-nas/roles/<role-id>`; the current milestone records this path as metadata only and must not create the directory or claim it is mounted.
+- Services must consume stable logical role/dataset paths rather than device paths, drive labels, USB ports, or mutable display names. Until role-aware mount verification is implemented, no service may consume the metadata-only service path.
 - Adopt existing mounted drives, including current `/etc/fstab` drives, only through an explicit previewed workflow with configuration backup and rollback.
 - A replacement drive must be verified by UUID and filesystem and explicitly assigned to an existing role. Do not infer replacement from matching labels.
 - Preserve stable service-facing paths, Syncthing device identities and folder IDs, Samba share names, and PiGallery2 library configuration through replacement.

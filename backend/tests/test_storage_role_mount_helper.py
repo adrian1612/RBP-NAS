@@ -43,6 +43,7 @@ def test_role_mount_refuses_symlinked_role_parent(tmp_path, monkeypatch):
     outside.mkdir()
     role_root = mount_root / "roles"
     role_root.symlink_to(outside, target_is_directory=True)
+    monkeypatch.setattr(helper, "ROOT_UID", __import__("os").getuid())
     monkeypatch.setattr(helper, "MOUNT_ROOT", mount_root)
     monkeypatch.setattr(helper, "ROLE_ROOT", role_root)
     with pytest.raises(helper.Refusal, match="symlink"):

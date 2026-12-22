@@ -51,7 +51,7 @@ def test_preflight_passes_supported_host_and_is_read_only(tmp_path):
     assert report["can_install"] is True
     assert report["summary"]["failed"] == 0
     assert any(item["id"] == "hardware" and item["status"] == "warn" for item in report["checks"])
-    assert all(command[0] in {"/usr/bin/ss", "systemctl"} for command in commands)
+    assert all(command[0] in {"/usr/bin/ss", "systemctl", "findmnt"} for command in commands)
 
 
 def test_preflight_rejects_unsupported_os_and_architecture(tmp_path):
@@ -119,3 +119,42 @@ def test_preflight_warns_about_existing_services_without_blocking(tmp_path):
     assert item["status"] == "warn"
     assert item["blocking"] is False
     assert report["can_install"] is True
+
+def test_preflight_reports_existing_mounted_data_without_modifying_it(tmp_path):
+    root = tmp_path / "root"
+    proc = tmp_path / "proc"
+    make_host(tmp_path)
+
+    def command(command, timeout=3):
+        if command[0] == "findmnt":
+            return SimpleNamespace(returncode=0, stdout="/dev/sda1 /mnt/family ntfs3\\n")
+        if command[0] == "/usr/bin/ss":
+            return SimpleNamespace(returncode=0, stdout="")
+        if command[:2] == ["systemctl", "list-units"]:
+            return SimpleNamespace(returncode=0, stdout="")
+        return SimpleNamespace(returncode=3, stdout="inactive")
+
+    report = preflight.collect_preflight(
+        system_root=root, proc_root=proc, machine="aarch64",
+        disk_usage_fn=lambda _: SimpleNamespace(free=2 * 1024**3),
+        which_fn=lambda name: f"/usr/bin/{name}" if name in {"apt-get", "ss"} else None,
+        command_fn=command, network_fn=lambda: (True, "online"),
+    )
+    item = next(item for item in report["checks"] if item["id"] == "existing_mounts")
+    assert item["status"] == "warn"
+    assert "/mnt/family" in item["detail"]
+    assert report["can_install"] is True
+
+
+def test_preflight_warns_when_mount_inspection_cannot_run(tmp_path):
+    report, _ = make_host(tmp_path)
+    report = preflight.collect_preflight(
+        system_root=tmp_path / "root", proc_root=tmp_path / "proc", machine="aarch64",
+        disk_usage_fn=lambda _: SimpleNamespace(free=2 * 1024**3),
+        which_fn=lambda name: f"/usr/bin/{name}" if name in {"apt-get", "ss"} else None,
+        command_fn=lambda command, timeout=3: SimpleNamespace(returncode=1, stdout="") if command[0] == "findmnt" else SimpleNamespace(returncode=0, stdout=""),
+        network_fn=lambda: (True, "online"),
+    )
+    item = next(item for item in report["checks"] if item["id"] == "existing_mounts")
+    assert item["status"] == "warn"
+    assert item["blocking"] is False

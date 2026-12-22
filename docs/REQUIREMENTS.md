@@ -90,7 +90,7 @@ Formatting, partitioning, filesystem repair, RAID, LVM, ZFS, encryption manageme
 - `GET /api/drives`: authenticated, read-only partition inventory from lsblk.
 - `GET /api/registrations`: authenticated list of saved registrations.
 - `POST /api/registrations`: authenticated, CSRF-protected metadata-only registration.
-- Storage and share mutation endpoints require authentication and CSRF protection.
+- `POST /api/storage/mount` and `/api/storage/unmount`: authenticated, CSRF-protected storage actions through the restricted helper.\n- `POST /api/shares/enable` and `/api/shares/disable`: authenticated, CSRF-protected managed Samba share actions.\n- `GET /api/registrations` includes each registration's generated share name and enabled state.
 
 ## 7. Test requirements
 **Backend:** authentication, session, CSRF, lsblk parsing, missing fields, protected mount points, command failures/timeouts, and API responses. Mock OS commands; no root or physical disks required.

@@ -27,7 +27,7 @@ def run(command):
 
 
 def inventory():
-    result = run(["lsblk", "--json", "--output", "PATH,TYPE,FSTYPE,UUID,RM,RO,MOUNTPOINTS"])
+    result = run(["lsblk", "--json", "--tree", "--output", "PATH,TYPE,FSTYPE,UUID,RM,RO,MOUNTPOINTS"])
     payload = json.loads(result.stdout)
     devices = payload.get("blockdevices")
     if not isinstance(devices, list):

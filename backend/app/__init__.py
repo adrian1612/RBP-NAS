@@ -1,4 +1,5 @@
 import hashlib
+import json
 import hmac
 import os
 import secrets
@@ -11,6 +12,7 @@ from pathlib import Path
 from werkzeug.utils import safe_join
 from .services.drives import DriveDiscoveryError, discover_drives
 from .services.system import collect_system_metrics
+from .auth_store import AuthStoreError, create_password, is_configured, verify_password
 from .services.registry import (
     DriveRegistry,
     RegistrationConflict,
@@ -29,6 +31,7 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
         NAS_SAMBA_HELPER=os.environ.get("NAS_SAMBA_HELPER", "/usr/local/libexec/rbp-nas-samba"),
         NAS_SAMBA_CONFIG=os.environ.get("NAS_SAMBA_CONFIG", "/etc/samba/smb.conf"),
         NAS_ADMIN_PASSWORD=os.environ.get("NAS_ADMIN_PASSWORD"),
+        NAS_AUTH_FILE=os.environ.get("NAS_AUTH_FILE", str(Path(app.instance_path) / "auth.json")),
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Strict",
         SESSION_COOKIE_SECURE=os.environ.get("NAS_COOKIE_SECURE", "").lower() in ("1", "true", "yes"),
@@ -118,28 +121,74 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
     def system_metrics():
         return jsonify(collect_system_metrics())
 
-    @app.get("/api/session")
-    def session_status():
-        return jsonify({
-            "authenticated": bool(session.get("authenticated")),
-            "csrfToken": csrf_token(),
-        })
+    def stored_credentials_exist():
+        return is_configured(app.config["NAS_AUTH_FILE"])
 
-    @app.post("/api/login")
-    @csrf_required
-    def login():
+    def authenticate(password):
+        auth_path = app.config["NAS_AUTH_FILE"]
+        if stored_credentials_exist():
+            return verify_password(auth_path, password)
         configured_password = app.config.get("NAS_ADMIN_PASSWORD")
-        if not configured_password:
-            return jsonify({"error": "NAS_ADMIN_PASSWORD is not configured on the server."}), 503
-        payload = request.get_json(silent=True)
-        password = payload.get("password") if isinstance(payload, dict) else None
-        if not isinstance(password, str) or not hmac.compare_digest(password, configured_password):
-            return jsonify({"error": "Incorrect password."}), 401
+        return bool(configured_password and isinstance(password, str)
+                    and hmac.compare_digest(password, configured_password))
+
+    def establish_session():
         session.clear()
         session["authenticated"] = True
         session["csrf_token"] = secrets.token_urlsafe(32)
         session.permanent = True
         return jsonify({"authenticated": True, "csrfToken": session["csrf_token"]})
+
+    @app.get("/api/session")
+    def session_status():
+        try:
+            configured = stored_credentials_exist() or bool(app.config.get("NAS_ADMIN_PASSWORD"))
+        except AuthStoreError:
+            configured = True
+        return jsonify({
+            "authenticated": bool(session.get("authenticated")),
+            "setupRequired": not configured,
+            "csrfToken": csrf_token(),
+        })
+
+    @app.post("/api/setup")
+    @csrf_required
+    def first_run_setup():
+        if app.config.get("NAS_ADMIN_PASSWORD") or stored_credentials_exist():
+            return jsonify({"error": "Initial administrator setup has already been completed."}), 409
+        payload = request.get_json(silent=True)
+        password = payload.get("password") if isinstance(payload, dict) else None
+        confirmation = payload.get("confirmation") if isinstance(payload, dict) else None
+        if not isinstance(password, str) or not isinstance(confirmation, str):
+            return jsonify({"error": "Enter and confirm an administrator password."}), 400
+        if not hmac.compare_digest(password, confirmation):
+            return jsonify({"error": "The passwords do not match."}), 400
+        try:
+            create_password(app.config["NAS_AUTH_FILE"], password)
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 400
+        except FileExistsError:
+            return jsonify({"error": "Initial administrator setup has already been completed."}), 409
+        except AuthStoreError:
+            app.logger.exception("Initial administrator credential setup failed")
+            return jsonify({"error": "Unable to securely save administrator credentials."}), 503
+        return establish_session()
+
+    @app.post("/api/login")
+    @csrf_required
+    def login():
+        payload = request.get_json(silent=True)
+        password = payload.get("password") if isinstance(payload, dict) else None
+        try:
+            valid = authenticate(password)
+        except AuthStoreError:
+            app.logger.exception("Stored administrator credentials could not be read")
+            return jsonify({"error": "Administrator credentials are unavailable; recovery is required."}), 503
+        if not valid:
+            if not stored_credentials_exist() and not app.config.get("NAS_ADMIN_PASSWORD"):
+                return jsonify({"error": "Initial administrator setup is required."}), 409
+            return jsonify({"error": "Incorrect password."}), 401
+        return establish_session()
 
     @app.post("/api/logout")
     @login_required

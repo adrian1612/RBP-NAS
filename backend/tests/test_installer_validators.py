@@ -20,7 +20,7 @@ def setup_candidate(tmp_path, monkeypatch, kind, name, content):
     if kind == "systemd":
         monkeypatch.setattr(validators, "SYSTEMD_UNIT_DIR", parent)
     else:
-        monkeypatch.setattr(validators, "SUDOERS_DIR", parent)
+        monkeypatch.setattr(validators, "SUDOERS_CANDIDATE_DIR", parent)
     path = parent / name
     path.write_text(content, encoding="utf-8")
     path.chmod(0o600)

@@ -6,6 +6,7 @@ Callers must complete read-only preflight and obtain explicit owner confirmation
 import hashlib
 import json
 import os
+import re
 import shutil
 import stat
 import tempfile

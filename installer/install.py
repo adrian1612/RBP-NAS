@@ -10,7 +10,13 @@ import shutil
 import sys
 from pathlib import Path
 
-from installer import archive, identity, preflight, sudoers
+if __package__ in {None, ""}:
+    import archive
+    import identity
+    import preflight
+    import sudoers
+else:
+    from . import archive, identity, preflight, sudoers
 
 
 CONFIRMATION_PHRASE = "INSTALL RBP-NAS"

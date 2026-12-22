@@ -54,11 +54,12 @@ def test_login_requires_csrf():
     assert client.post("/api/login", json={"password": "correct"}).status_code == 403
 
 
-def test_login_requires_server_password_configuration():
+def test_login_requires_first_run_setup_when_no_password_is_configured():
     client = create_app(config={"TESTING": True, "NAS_ADMIN_PASSWORD": None, "SECRET_KEY": "test"}).test_client()
     csrf = client.get("/api/session").get_json()["csrfToken"]
     response = client.post("/api/login", json={"password": "anything"}, headers={"X-CSRF-Token": csrf})
-    assert response.status_code == 503
+    assert response.status_code == 409
+    assert "setup" in response.get_json()["error"].lower()
 
 
 def test_drives_endpoint_returns_inventory(client):

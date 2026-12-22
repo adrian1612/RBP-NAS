@@ -87,7 +87,7 @@ Keep these values in `/etc/rbp-nas/rbp-nas.env`, never in Git:
 
 The service account must be able to read the environment file and write the registry directory. The environment file must not be readable by other users.
 
-## Stage 2 — Restricted storage helper (not yet installed)
+## Stage 2 — Restricted storage helper (explicit installation required)
 
 Do not proceed until Stage 1 is healthy and the spare Ultra USB drive has been identified by its current UUID, label, filesystem, and device path. Never use the Seagate data drive for testing.
 
@@ -105,9 +105,9 @@ Validate the sudoers file with `visudo -cf /etc/sudoers.d/rbp-nas-storage`. The 
 
 Managed mount locations are created only under `/mnt/rbp-nas/<registered-name>`. Supported filesystems are NTFS, exFAT, FAT (vfat), and ext4. The helper does not format, repair, partition, edit fstab, or change Samba. It refuses protected/non-removable/read-only partitions, mismatched UUID/filesystem metadata, already-mounted partitions, and unmounts not located at the expected managed path. Unmount uses a normal `umount`; it never uses force or lazy unmount.
 
-**Important:** This helper is committed as source code only. It has not been installed or granted sudo permission on the Raspberry Pi.
+**Important:** The repository update does not install or authorize this helper automatically. Install it manually only after reviewing the source and confirming the spare USB drive identity.
 
-## Stage 3 — Restricted Samba helper (not yet installed)
+## Stage 3 — Restricted Samba helper (explicit installation required)
 
 Do not proceed until storage mount/unmount has been tested successfully with the spare USB drive and the drive is mounted at its registered managed path.
 
@@ -137,7 +137,7 @@ The helper and its parent directory must be root-owned and not writable by the w
 
 A share is enabled only for a registered mounted drive. Disable its share before unmounting. Existing `[FamilyPhotos]` and `[ExternalDrive]` shares are outside the managed block and must remain unchanged.
 
-**Important:** The Samba helper is source code only. It has not been installed, authorized, or run on the Raspberry Pi. The current Samba configuration has not been changed.
+**Important:** The repository update does not install or authorize this helper automatically. Install it manually only after storage operations have been tested and the Samba configuration has been backed up and reviewed.
 
 ## Updating an existing installation
 

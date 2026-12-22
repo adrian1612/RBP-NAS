@@ -114,6 +114,26 @@ export default function App() {
     } finally { setStorageBusy(null); }
   }
 
+  async function manageShare(uuid: string, operation: "enable" | "disable", name: string) {
+    const enabling = operation === "enable";
+    if (!window.confirm((enabling ? "Enable" : "Disable") + ' the network share for "' + name + '"?')) return;
+    setStorageBusy(uuid); setError(""); setNotice("");
+    try {
+      const response = await fetch("/api/shares/" + operation, {
+        method: "POST",
+        headers: {"Content-Type":"application/json", "X-CSRF-Token":csrfToken},
+        body: JSON.stringify({uuid}),
+      });
+      const data = await response.json() as {error?:string; message?:string};
+      if (response.status === 401) { setAuthenticated(false); throw new Error("Your session expired. Please sign in again."); }
+      if (!response.ok) throw new Error(data.error || "Unable to update network share.");
+      setNotice(data.message || "Network share updated.");
+      await loadDrives();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to update network share.");
+    } finally { setStorageBusy(null); }
+  }
+
   async function submitRegistration(uuid: string) {
     setSaving(true); setNotice(""); setError("");
     try {
@@ -182,7 +202,11 @@ export default function App() {
              <p className="text-xs text-slate-500">Registered by UUID. Storage actions require confirmation.</p>
              <div className="mt-3 flex flex-wrap gap-2">
                {drive.status==="unmounted"&&<button onClick={()=>void manageStorage(drive.uuid!,"mount",registration.name)} disabled={storageBusy!==null} className="rounded-lg bg-slate-900 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">{storageBusy===drive.uuid?"Working…":"Mount drive"}</button>}
-               {drive.status==="mounted"&&<button onClick={()=>void manageStorage(drive.uuid!,"unmount",registration.name)} disabled={storageBusy!==null} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700 disabled:opacity-50">{storageBusy===drive.uuid?"Working…":"Unmount drive"}</button>}
+               {drive.status==="mounted"&&<button onClick={()=>void manageStorage(drive.uuid!,"unmount",registration.name)} disabled={storageBusy!==null||registration.share_enabled} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700 disabled:opacity-50">{storageBusy===drive.uuid?"Working…":"Unmount drive"}</button>}
+               {drive.status==="mounted"&&!registration.share_enabled&&<button onClick={()=>void manageShare(drive.uuid!,"enable",registration.name)} disabled={storageBusy!==null} className="rounded-lg bg-sky-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">{storageBusy===drive.uuid?"Working…":"Enable network share"}</button>}
+               {registration.share_enabled&&<button onClick={()=>void manageShare(drive.uuid!,"disable",registration.name)} disabled={storageBusy!==null} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700 disabled:opacity-50">{storageBusy===drive.uuid?"Working…":"Disable network share"}</button>}
+             </div>
+             {registration.share_enabled&&<p className="mt-2 text-xs text-emerald-700">Share active: {registration.share_name}. Disable it before unmounting.</p>}
              </div>
            </div>}
          </article>;

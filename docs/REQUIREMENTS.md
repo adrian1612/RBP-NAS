@@ -216,7 +216,7 @@ These requirements describe the target product. They are not claims that all int
 
 ### Installer and first-run setup
 - Provide a documented, repeatable installer for a clean supported Raspberry Pi OS installation.
-- Preflight OS release, architecture, memory, disk space, network, existing services, mounts, and port conflicts before making changes.
+- Preflight OS release, architecture, systemd, package manager, memory, disk space, network, existing services, mounted block devices, and dashboard-port conflicts before making changes. Preflight must be read-only; existing services and data mounts are surfaced for review, never changed automatically.
 - Install the core application and explicitly selected integrations using documented supported package/version sources.
 - Detect existing services and offer preserve/adopt/skip choices; never overwrite their configuration by default.
 - Installer reruns must be idempotent and must not duplicate units, reset credentials, or recreate configuration.

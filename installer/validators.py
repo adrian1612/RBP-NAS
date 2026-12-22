@@ -36,6 +36,8 @@ def _candidate(path, parent, suffix):
         raise CandidateValidationError("Configuration candidate exceeds the size limit.")
     if info.st_uid != os.geteuid():
         raise CandidateValidationError("Configuration candidate must be owned by the effective installer user.")
+    if stat.S_IMODE(info.st_mode) & 0o022:
+        raise CandidateValidationError("Configuration candidate must not be group- or world-writable.")
     return path
 
 

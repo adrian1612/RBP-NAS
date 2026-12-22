@@ -23,9 +23,11 @@ Clone the repository:
 Build the frontend:
 
     cd frontend
-    npm ci
+    npm install
     npm run build
     cd ..
+
+The repository currently does not include an npm lockfile, so use `npm install` rather than `npm ci`. This matches the frontend CI workflow. npm will create a local lockfile during installation; it is not committed by this deployment step.
 
 Create the Python environment:
 
@@ -144,7 +146,7 @@ After reviewing the changes on `main`:
     cd /home/admin/apps/rbp-nas
     git pull --ff-only
     cd frontend
-    npm ci
+    npm install
     npm run build
     cd ../backend
     .venv/bin/pip install -r requirements.txt

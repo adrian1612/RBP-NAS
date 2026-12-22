@@ -66,7 +66,7 @@ def inventory():
     return part, points
 
 
-def safe_target():
+def safe_target(check_target=True):
     if not NAME_RE.fullmatch(NAME) or NAME.endswith((".", " ")):
         raise Refusal("Invalid registered drive name.")
     MOUNT_ROOT.mkdir(mode=0o755, parents=True, exist_ok=True)
@@ -78,7 +78,7 @@ def safe_target():
     if os.path.realpath(mounted_root) == str(root):
         raise Refusal("Managed mount root is itself a mount point.")
     target = MOUNT_ROOT / NAME
-    if target.parent.resolve(strict=True) != root or target.is_symlink():
+    if target.parent.resolve(strict=True) != root or (check_target and target.is_symlink()):
         raise Refusal("Unsafe mount path.")
     return target
 
@@ -103,7 +103,10 @@ def mount():
 
 def unmount():
     part, points = inventory()
-    target = safe_target()
+    # A dead FUSE daemon can make stat/lstat on the mountpoint fail with
+    # ENOTCONN. Skip child-path symlink inspection here; UUID + findmnt
+    # identity checks below still gate a normal, non-forced unmount.
+    target = safe_target(check_target=False)
     if points != [str(target)]:
         raise Refusal("The partition is not mounted at its registered managed path.")
     result = host_run(["findmnt", "--noheadings", "--output", "SOURCE", "--target", str(target)])

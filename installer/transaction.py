@@ -1,9 +1,9 @@
-"""Rollback-capable primitives for installer-owned regular-file changes.
+"""Durable rollback primitives for installer-owned regular-file changes.
 
-This module intentionally does not install packages, create accounts, change
-service state, or grant privileges. Callers must obtain owner confirmation and
-complete read-only preflight before constructing a transaction.
+This module does not install packages, create accounts, or change service state.
+Callers must complete read-only preflight and obtain explicit owner confirmation.
 """
+import hashlib
 import json
 import os
 import shutil
@@ -18,12 +18,12 @@ class TransactionError(RuntimeError):
 
 
 DEFAULT_ALLOWED_ROOTS = (
-    Path("/opt/rbp-nas"),
-    Path("/etc/rbp-nas"),
-    Path("/etc/systemd/system"),
-    Path("/usr/local/libexec"),
+    Path("/opt/rbp-nas"), Path("/etc/rbp-nas"),
+    Path("/etc/systemd/system"), Path("/usr/local/libexec"),
     Path("/etc/sudoers.d"),
 )
+JOURNAL_NAME = "transaction.json"
+SCHEMA_VERSION = 1
 
 
 def _fsync_directory(path):
@@ -42,10 +42,25 @@ def _is_within(path, root):
         return False
 
 
+def _safe_directory(path, *, create=False):
+    path = Path(path)
+    if create:
+        path.mkdir(parents=True, exist_ok=True, mode=0o700)
+    try:
+        info = path.lstat()
+    except OSError as exc:
+        raise TransactionError("Transaction directory is unavailable.") from exc
+    if not stat.S_ISDIR(info.st_mode) or stat.S_ISLNK(info.st_mode):
+        raise TransactionError("Transaction directory must be a real directory.")
+    if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) & 0o077:
+        raise TransactionError("Transaction directory must be owned by the effective user and private (0700).")
+    return path
+
+
 def _validate_target(target, allowed_roots):
     target = Path(os.path.abspath(os.fspath(target)))
-    if not target.is_absolute() or target.name in {"", ".", ".."}:
-        raise TransactionError("Target path must be a normalized absolute file path.")
+    if target.name in {"", ".", ".."}:
+        raise TransactionError("Target path must be an absolute file path.")
     if not any(_is_within(target, root) and target != root for root in allowed_roots):
         raise TransactionError("Target is outside the installer-managed path allowlist.")
     for component in (target, *target.parents):
@@ -59,15 +74,145 @@ def _validate_target(target, allowed_roots):
             raise TransactionError("Unable to inspect target path safely.") from exc
         if stat.S_ISLNK(info.st_mode):
             raise TransactionError("Target path contains a symbolic link.")
-        if component == target and not (stat.S_ISREG(info.st_mode) or stat.S_ISDIR(info.st_mode)):
+        if component == target and not stat.S_ISREG(info.st_mode):
             raise TransactionError("Existing target is not a regular file.")
     if not target.parent.is_dir():
         raise TransactionError("Target parent directory must already exist.")
     return target
 
 
+def _digest(path):
+    hasher = hashlib.sha256()
+    with Path(path).open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            hasher.update(chunk)
+    return hasher.hexdigest()
+
+
+def _atomic_json(directory, record):
+    directory = _safe_directory(directory)
+    fd, name = tempfile.mkstemp(prefix=".journal-", dir=directory)
+    temporary = Path(name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            json.dump(record, stream, indent=2, sort_keys=True)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.chmod(temporary, 0o600)
+        os.replace(temporary, directory / JOURNAL_NAME)
+        _fsync_directory(directory)
+    except Exception:
+        try:
+            temporary.unlink()
+        except OSError:
+            pass
+        raise
+
+
+def _read_journal(directory):
+    journal = Path(directory) / JOURNAL_NAME
+    try:
+        info = journal.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) & 0o077:
+            raise TransactionError("Transaction journal permissions or type are unsafe.")
+        raw = journal.read_text(encoding="utf-8")
+        record = json.loads(raw)
+    except TransactionError:
+        raise
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise TransactionError("Transaction journal is missing or invalid.") from exc
+    if not isinstance(record, dict) or record.get("product") != "RBP-NAS" or record.get("schema") != SCHEMA_VERSION:
+        raise TransactionError("Unsupported transaction journal.")
+    if record.get("transaction_id") != Path(directory).name or not isinstance(record.get("actions"), list):
+        raise TransactionError("Transaction journal identity or actions are invalid.")
+    if record.get("state") not in {"applying", "rollback_failed", "committed", "rolled_back"}:
+        raise TransactionError("Transaction journal state is invalid.")
+    return record
+
+
+def _validate_recovery(directory, backup_root, allowed_roots, record):
+    directory = Path(directory)
+    if directory.parent != Path(backup_root) or directory.name != record["transaction_id"]:
+        raise TransactionError("Transaction directory is outside the configured backup root.")
+    _safe_directory(directory)
+    allowed_roots = tuple(Path(os.path.abspath(root)) for root in allowed_roots)
+    validated = []
+    for index, action in enumerate(record["actions"]):
+        if not isinstance(action, dict) or set(action) != {
+            "target", "backup", "created", "uid", "gid", "mode", "sha256"
+        }:
+            raise TransactionError("Transaction action schema is invalid.")
+        target = _validate_target(action["target"], allowed_roots)
+        if not isinstance(action["created"], bool):
+            raise TransactionError("Transaction action type is invalid.")
+        if action["created"]:
+            if any(action[key] is not None for key in ("backup", "uid", "gid", "mode", "sha256")):
+                raise TransactionError("Created-file action contains unexpected backup metadata.")
+            backup = None
+        else:
+            expected_name = f"{index:04d}.backup"
+            if action["backup"] != expected_name:
+                raise TransactionError("Backup reference is invalid.")
+            if (not isinstance(action["uid"], int) or not isinstance(action["gid"], int)
+                    or not isinstance(action["mode"], int) or not 0 <= action["mode"] <= 0o777
+                    or not isinstance(action["sha256"], str) or len(action["sha256"]) != 64):
+                raise TransactionError("Backup metadata is invalid.")
+            backup = directory / expected_name
+            try:
+                info = backup.lstat()
+            except OSError as exc:
+                raise TransactionError("A required transaction backup is missing.") from exc
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) & 0o077:
+                raise TransactionError("Transaction backup permissions or type are unsafe.")
+            if _digest(backup) != action["sha256"]:
+                raise TransactionError("Transaction backup checksum does not match.")
+        validated.append((target, backup, action))
+    return validated
+
+
+def recover_transaction(backup_dir, *, backup_root, allowed_roots=DEFAULT_ALLOWED_ROOTS):
+    """Idempotently roll back an interrupted transaction after full validation."""
+    directory = Path(backup_dir)
+    _safe_directory(Path(backup_root))
+    _safe_directory(directory)
+    record = _read_journal(directory)
+    if record["state"] == "committed":
+        return {"transaction_id": record["transaction_id"], "state": "committed", "restored": 0}
+    if record["state"] == "rolled_back":
+        return {"transaction_id": record["transaction_id"], "state": "rolled_back", "restored": 0}
+    actions = _validate_recovery(directory, backup_root, allowed_roots, record)
+    errors = []
+    restored = 0
+    for target, backup, action in reversed(actions):
+        try:
+            if action["created"]:
+                try:
+                    info = target.lstat()
+                except FileNotFoundError:
+                    continue
+                if not stat.S_ISREG(info.st_mode):
+                    raise TransactionError("Created target was replaced by a non-regular file.")
+                target.unlink()
+                _fsync_directory(target.parent)
+            else:
+                FileTransaction._restore(target, backup, action["uid"], action["gid"], action["mode"])
+            restored += 1
+        except Exception as exc:
+            errors.append(f"{target}: {type(exc).__name__}")
+    if errors:
+        record["state"] = "rollback_failed"
+        record["rollback_errors"] = errors
+        _atomic_json(directory, record)
+        raise TransactionError("Rollback incomplete; recovery journal retained: " + "; ".join(errors))
+    record["state"] = "rolled_back"
+    record.pop("rollback_errors", None)
+    _atomic_json(directory, record)
+    return {"transaction_id": record["transaction_id"], "state": "rolled_back", "restored": restored}
+
+
 class FileTransaction:
-    """Atomically replace installer-owned files and restore them on rollback."""
+    """Atomically replace files with a durable write-ahead rollback journal."""
 
     def __init__(self, backup_root, *, allowed_roots=DEFAULT_ALLOWED_ROOTS):
         self.backup_root = Path(backup_root)
@@ -76,35 +221,58 @@ class FileTransaction:
         self.backup_dir = self.backup_root / self.transaction_id
         self._actions = []
         self._closed = False
+        self._entered = False
+
+    def _record(self, state="applying"):
+        return {"product": "RBP-NAS", "schema": SCHEMA_VERSION,
+                "transaction_id": self.transaction_id, "state": state,
+                "actions": self._actions}
 
     def __enter__(self):
-        if self.backup_root.exists() and self.backup_root.is_symlink():
-            raise TransactionError("Backup root must not be a symbolic link.")
-        self.backup_root.mkdir(parents=True, exist_ok=True, mode=0o700)
-        os.chmod(self.backup_root, 0o700)
-        self.backup_dir.mkdir(mode=0o700)
+        _safe_directory(self.backup_root, create=True)
+        _safe_directory(self.backup_dir, create=True)
+        self._entered = True
+        _atomic_json(self.backup_dir, self._record())
         return self
 
     def replace_file(self, target, content, *, mode=0o644, uid=None, gid=None):
-        if self._closed or not self.backup_dir.is_dir():
+        if self._closed or not self._entered:
             raise TransactionError("Transaction is not active.")
         if not isinstance(content, bytes):
             raise TransactionError("File content must be bytes.")
-        if not isinstance(mode, int) or mode < 0 or mode > 0o777:
+        if not isinstance(mode, int) or isinstance(mode, bool) or not 0 <= mode <= 0o777:
             raise TransactionError("File mode must be a permission mode from 0000 to 0777.")
         target = _validate_target(target, self.allowed_roots)
-        existing = target.exists()
-        backup = None
-        if existing:
+        try:
             info = target.lstat()
+            existing = True
             if not stat.S_ISREG(info.st_mode):
                 raise TransactionError("Existing target must be a regular file.")
-            backup = self.backup_dir / f"{len(self._actions):04d}.backup"
-            shutil.copyfile(target, backup, follow_symlinks=False)
-            shutil.copystat(target, backup, follow_symlinks=False)
+        except FileNotFoundError:
+            info = None
+            existing = False
+
+        backup_name = f"{len(self._actions):04d}.backup" if existing else None
+        backup = self.backup_dir / backup_name if existing else None
+        if existing:
+            # Backup is durable before the intent record and before target mutation.
+            with target.open("rb") as source, backup.open("xb") as destination:
+                shutil.copyfileobj(source, destination)
+                destination.flush()
+                os.fsync(destination.fileno())
             os.chmod(backup, 0o600)
-            with backup.open("rb") as stream:
-                os.fsync(stream.fileno())
+            _fsync_directory(self.backup_dir)
+        action = {
+            "target": str(target), "backup": backup_name,
+            "created": not existing,
+            "uid": info.st_uid if existing else None,
+            "gid": info.st_gid if existing else None,
+            "mode": stat.S_IMODE(info.st_mode) if existing else None,
+            "sha256": _digest(backup) if existing else None,
+        }
+        self._actions.append(action)
+        # Write-ahead intent: recovery can safely restore even if power fails next.
+        _atomic_json(self.backup_dir, self._record())
 
         fd, temporary_name = tempfile.mkstemp(prefix=".rbp-nas-", dir=target.parent)
         temporary = Path(temporary_name)
@@ -116,6 +284,8 @@ class FileTransaction:
             os.chmod(temporary, mode)
             if uid is not None or gid is not None:
                 os.chown(temporary, -1 if uid is None else uid, -1 if gid is None else gid)
+            # Recheck immediately before replacement; the host installer must serialize transactions.
+            _validate_target(target, self.allowed_roots)
             os.replace(temporary, target)
             _fsync_directory(target.parent)
         except Exception as exc:
@@ -123,24 +293,15 @@ class FileTransaction:
                 temporary.unlink()
             except OSError:
                 pass
-            if backup is not None:
-                self._restore(target, backup, info.st_uid, info.st_gid, stat.S_IMODE(info.st_mode))
-            elif target.exists():
-                target.unlink()
-            raise TransactionError("Atomic file replacement failed; prior state was restored.") from exc
-
-        self._actions.append({
-            "target": str(target),
-            "backup": str(backup) if backup else None,
-            "created": not existing,
-            "uid": info.st_uid if existing else None,
-            "gid": info.st_gid if existing else None,
-            "mode": stat.S_IMODE(info.st_mode) if existing else None,
-        })
-        return {"target": str(target), "created": not existing, "backup": str(backup) if backup else None}
+            raise TransactionError("File replacement failed; durable rollback is available.") from exc
+        return {"target": str(target), "created": not existing,
+                "backup": str(backup) if backup else None}
 
     @staticmethod
     def _restore(target, backup, uid=None, gid=None, mode=None):
+        target = Path(target)
+        backup = Path(backup)
+        _validate_target(target, (target.parent,))
         fd, temporary_name = tempfile.mkstemp(prefix=".rbp-nas-restore-", dir=target.parent)
         temporary = Path(temporary_name)
         try:
@@ -148,13 +309,10 @@ class FileTransaction:
                 shutil.copyfileobj(source, output)
                 output.flush()
                 os.fsync(output.fileno())
-            shutil.copystat(backup, temporary, follow_symlinks=False)
             if mode is not None:
                 os.chmod(temporary, mode)
             if uid is not None and gid is not None:
-                current = temporary.stat()
-                if (current.st_uid, current.st_gid) != (uid, gid):
-                    os.chown(temporary, uid, gid)
+                os.chown(temporary, uid, gid)
             os.replace(temporary, target)
             _fsync_directory(target.parent)
         except Exception:
@@ -167,40 +325,16 @@ class FileTransaction:
     def rollback(self):
         if self._closed:
             return
-        errors = []
-        for action in reversed(self._actions):
-            target = Path(action["target"])
-            try:
-                if action["created"]:
-                    if target.exists():
-                        target.unlink()
-                        _fsync_directory(target.parent)
-                else:
-                    self._restore(target, Path(action["backup"]), action.get("uid"), action.get("gid"), action.get("mode"))
-            except OSError as exc:
-                errors.append(f"{target}: {exc.__class__.__name__}")
-        self._closed = True
-        if errors:
-            raise TransactionError("Rollback incomplete: " + "; ".join(errors))
+        # Never mark closed before durable rollback succeeds.
+        result = recover_transaction(self.backup_dir, backup_root=self.backup_root,
+                                     allowed_roots=self.allowed_roots)
+        self._closed = result["state"] == "rolled_back"
 
     def commit(self):
-        if self._closed:
-            raise TransactionError("Transaction is already closed.")
-        record = {
-            "product": "RBP-NAS",
-            "transaction_id": self.transaction_id,
-            "state": "committed",
-            "actions": self._actions,
-        }
-        journal = self.backup_dir / "transaction.json"
-        temporary = self.backup_dir / ".transaction.json.tmp"
-        with temporary.open("x", encoding="utf-8") as stream:
-            json.dump(record, stream, indent=2, sort_keys=True)
-            stream.write("\n")
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temporary, journal)
-        _fsync_directory(self.backup_dir)
+        if self._closed or not self._entered:
+            raise TransactionError("Transaction is not active.")
+        record = self._record("committed")
+        _atomic_json(self.backup_dir, record)
         self._closed = True
         return {"transaction_id": self.transaction_id, "backup_dir": str(self.backup_dir)}
 

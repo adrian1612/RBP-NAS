@@ -8,6 +8,8 @@ STORAGE_COMMANDS = (
     "/usr/local/libexec/rbp-nas-storage inventory",
     "/usr/local/libexec/rbp-nas-storage mount *",
     "/usr/local/libexec/rbp-nas-storage unmount *",
+    "/usr/local/libexec/rbp-nas-storage role-mount *",
+    "/usr/local/libexec/rbp-nas-storage role-unmount *",
 )
 SAMBA_COMMANDS = (
     "/usr/local/libexec/rbp-nas-samba add *",

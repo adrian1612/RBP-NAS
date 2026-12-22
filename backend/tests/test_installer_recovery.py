@@ -195,6 +195,40 @@ def test_runtime_recovery_removes_only_recorded_virtualenv_before_file_rollback(
     assert result["state"] == "rolled_back"
 
 
+def test_runtime_recovery_refuses_nested_mount_before_recursive_cleanup(tmp_path, monkeypatch):
+    managed = tmp_path / "managed"
+    managed.mkdir()
+    backup_root = tmp_path / "backups"
+    venv = tmp_path / "opt/rbp-nas/backend/.venv"
+    nested = venv / "mounted"
+    nested.mkdir(parents=True)
+    (nested / "user-data").write_text("preserve")
+    tx = transaction.FileTransaction(
+        backup_root, allowed_roots=(managed,),
+        metadata={
+            "purpose": "runtime-provision", "venv_path": str(venv),
+            "service_uid": __import__("os").getuid(),
+            "service_gid": __import__("os").getgid(),
+        },
+    )
+    target = managed / "runtime-env"
+    target.write_text("old")
+    tx.__enter__()
+    tx.replace_file(target, b"new")
+    monkeypatch.setattr(recovery, "RECOVERY_ALLOWED_ROOTS", {str(managed)})
+    monkeypatch.setattr(recovery, "DEFAULT_RUNTIME_PATH", venv)
+    original_ismount = recovery.os.path.ismount
+    monkeypatch.setattr(recovery.os.path, "ismount", lambda path: Path(path) == nested or original_ismount(path))
+    with pytest.raises(recovery.RecoveryError, match="nested mount"):
+        recovery.rollback_transaction(
+            tx.transaction_id,
+            confirmation=f"ROLL BACK RBP-NAS TRANSACTION {tx.transaction_id}",
+            backup_root=backup_root, effective_uid=0,
+        )
+    assert (nested / "user-data").read_text() == "preserve"
+    assert target.read_text() == "new"
+
+
 def test_recovery_requires_root(tmp_path):
     with pytest.raises(recovery.RecoveryError, match="must be run as root"):
         recovery.list_recovery_actions(backup_root=tmp_path / "missing", effective_uid=1000)

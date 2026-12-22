@@ -131,7 +131,7 @@ def test_activation_refuses_existing_live_policy(tmp_path, monkeypatch):
 
 def test_activation_refuses_noncanonical_candidate(tmp_path, monkeypatch):
     args, _, candidate, _, _ = _fixture(tmp_path, monkeypatch)
-    candidate.chmod(0o600)
+    candidate.unlink()
     candidate.write_text("admin ALL=(root) NOPASSWD: ALL\n")
     candidate.chmod(0o440)
     with pytest.raises(activation.ActivationError, match="fixed least-privilege"):

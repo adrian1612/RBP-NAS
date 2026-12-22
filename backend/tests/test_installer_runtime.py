@@ -68,7 +68,12 @@ def test_runtime_provisions_as_selected_user_and_records_manifest(tmp_path, monk
     assert manifest["service_uid"] == service_identity().uid
     assert manifest["python_version"] == "3.13.1"
     env_file = config / "rbp-nas.env"
-    env_text = env_file.read_text()\n    assert "NAS_SECRET_KEY=" in env_text\n    assert "NAS_ADMIN_PASSWORD" not in env_text\n    assert stat.S_IMODE(env_file.stat().st_mode) == 0o640\n    assert len(calls) == 4
+    env_text = env_file.read_text()
+    assert "NAS_SECRET_KEY=" in env_text
+    assert "NAS_ADMIN_PASSWORD" not in env_text
+    assert "NAS_REGISTRY_PATH=" in env_text
+    assert stat.S_IMODE(env_file.stat().st_mode) == 0o640
+    assert len(calls) == 4
     assert all(call[0] == sys.executable and "--user" in call for call in calls)
 
 

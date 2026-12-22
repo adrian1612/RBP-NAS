@@ -211,7 +211,7 @@ def parse_mountinfo(content):
             before, after = line.split(" - ", 1)
             left = before.split()
             right = after.split()
-            if len(left) < 6 or len(right) < 2 or not re.fullmatch(r"\\d+:\\d+", left[2]):
+            if len(left) < 6 or len(right) < 2 or not re.fullmatch(r"\d+:\d+", left[2]):
                 raise ValueError("invalid mountinfo record")
             records.append({
                 "major_minor": left[2],
@@ -240,7 +240,7 @@ def verify_role_backing(role, drive, mountinfo, stat_func=None, realpath_func=No
     if not drive.get("removable") or drive.get("read_only"):
         return {"status": "unsafe", "verified": False, "reason": "Backing drive is not a writable removable volume."}
     major_minor = drive.get("major_minor")
-    if not isinstance(major_minor, str) or not re.fullmatch(r"\\d+:\\d+", major_minor):
+    if not isinstance(major_minor, str) or not re.fullmatch(r"\d+:\d+", major_minor):
         return {"status": "unverified", "verified": False, "reason": "Kernel device identity is unavailable."}
     records = [item for item in parse_mountinfo(mountinfo)
                if item["major_minor"] == major_minor]

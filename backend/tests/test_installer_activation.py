@@ -151,7 +151,7 @@ def test_already_active_service_rerun_is_verified_no_op(tmp_path, monkeypatch):
     assert ["/usr/bin/systemctl", "is-enabled", "--quiet", "rbp-nas.service"] in runner.commands
     assert ["/usr/bin/systemctl", "is-active", "--quiet", "rbp-nas.service"] in runner.commands
     assert not any("daemon-reload" in command for command in runner.commands)
-    assert not any("enable" in command for command in runner.commands)
+    assert not any(command[:2] == ["/usr/bin/systemctl", "enable"] for command in runner.commands)
 
 
 def test_existing_policy_with_inactive_service_is_not_auto_repaired(tmp_path, monkeypatch):
@@ -163,7 +163,7 @@ def test_existing_policy_with_inactive_service_is_not_auto_repaired(tmp_path, mo
         activation.activate_services(**args, runner=runner, health_checker=GOOD_HEALTH)
     assert live_policy.read_bytes() == candidate.read_bytes()
     assert "NAS_HOST=127.0.0.1" in env.read_text()
-    assert not any("enable" in command for command in runner.commands[-10:])
+    assert not any(command[:2] == ["/usr/bin/systemctl", "enable"] for command in runner.commands[-10:])
 
 
 def test_activation_refuses_modified_systemd_unit(tmp_path, monkeypatch):

@@ -107,6 +107,8 @@ def test_registration_write_requires_csrf(client):
     ({**USB, "status":"mounted"}, 409, "unmounted"),
     ({**USB, "removable":False}, 403, "removable"),
     ({**USB, "filesystem":None}, 400, "filesystem"),
+    ({**USB, "filesystem":"btrfs"}, 400, "supported"),
+    ({**USB, "read_only":True}, 403, "read-only"),
 ])
 def test_ineligible_drive_rejected(tmp_path, drive, status, expected):
     app = create_app(drive_provider=lambda: [drive], registry_path=tmp_path/"r.json",

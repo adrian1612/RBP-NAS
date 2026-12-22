@@ -1,6 +1,6 @@
 # RBP-NAS
 
-**RBP-NAS is a lightweight Raspberry Pi NAS platform.** Its goal is to provide one browser-based control panel for storage and the services that make a home NAS useful.
+**RBP-NAS is installable software that turns a supported Raspberry Pi and an extra USB drive into a personal NAS.** The intended experience is simple: install RBP-NAS on the Pi, open its setup page from a browser, connect and select storage, choose the services to enable, and manage the resulting NAS from one dashboard. Users should not need to manually assemble and configure several Linux services.
 
 The long-term platform combines:
 
@@ -10,6 +10,8 @@ The long-term platform combines:
 - **Tailscale:** provide secure, user-authorized remote access to the NAS.
 - **PiGallery2:** browse photos and videos stored on managed media.
 - **Platform management:** install, configure, monitor, update, back up, and recover the platform without routine SSH administration.
+
+The intended audience is any Raspberry Pi owner with a supported Pi, network access, and at least one suitable extra drive—not only the original developer's home-lab setup. Supported models and OS releases must be published as a tested compatibility matrix; RBP-NAS must not claim compatibility with every Pi model until that matrix is verified.
 
 See [the architecture](docs/ARCHITECTURE.md), [product requirements](docs/REQUIREMENTS.md), [roadmap](docs/ROADMAP.md), and [current manual deployment guide](docs/DEPLOYMENT.md).
 

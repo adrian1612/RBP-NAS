@@ -43,7 +43,7 @@
 - Reject protected, mounted, non-removable, unrecognized, duplicate, or unsafe entries.
 - Registration does not mount, format, partition, edit fstab, or change Samba.
 
-### Mount / unmount (planned)
+### Mount / unmount\n- Show explicit Mount or Unmount controls only for registered removable drives.\n- Require browser confirmation and authenticated CSRF-protected API requests.\n- Invoke one fixed root-owned helper through a narrow sudo rule; never run the web process as root.\n- Helper re-checks UUID, filesystem, removable/read-only status, and expected mount location before acting.\n- Managed paths are restricted to /mnt/rbp-nas/<registered-name>; normal unmount only, never force or lazy unmount.\n- Supported filesystems: NTFS, exFAT, FAT (vfat), and ext4.\n- No fstab edits, formatting, partitioning, filesystem repair, or Samba changes.
 - Explicit user action and confirmation required.
 - Refuse system/boot partitions and protected or busy volumes.
 - Use stable UUID-based configuration; never force-unmount by default.

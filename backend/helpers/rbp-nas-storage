@@ -73,7 +73,7 @@ def mount():
     target = safe_target()
     if points:
         raise Refusal("This partition is already mounted. No changes made.")
-    if str(target) in PROTECTED or any(str(target).startswith(p.rstrip("/") + "/") for p in PROTECTED):
+    if str(target) in PROTECTED or any(p != "/" and str(target).startswith(p.rstrip("/") + "/") for p in PROTECTED):
         raise Refusal("Protected mount path.")
     if target.exists() and (not target.is_dir() or any(target.iterdir())):
         raise Refusal("Mount directory already exists and is not empty.")

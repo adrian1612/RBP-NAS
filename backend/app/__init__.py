@@ -154,8 +154,12 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
     @app.post("/api/setup")
     @csrf_required
     def first_run_setup():
-        if app.config.get("NAS_ADMIN_PASSWORD") or stored_credentials_exist():
-            return jsonify({"error": "Initial administrator setup has already been completed."}), 409
+        try:
+            if app.config.get("NAS_ADMIN_PASSWORD") or stored_credentials_exist():
+                return jsonify({"error": "Initial administrator setup has already been completed."}), 409
+        except AuthStoreError:
+            app.logger.exception("Administrator credential store is unsafe")
+            return jsonify({"error": "Administrator credential storage is unavailable; recovery is required."}), 503
         payload = request.get_json(silent=True)
         password = payload.get("password") if isinstance(payload, dict) else None
         confirmation = payload.get("confirmation") if isinstance(payload, dict) else None

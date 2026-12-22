@@ -271,7 +271,7 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
         try:
             registrations_by_uuid = {item["uuid"]: item for item in registry.list()}
             current_drives = {item.get("uuid"): item for item in provider() if item.get("uuid")}
-            with open("/proc/self/mountinfo", "r", encoding="utf-8") as handle:
+            with open("/proc/1/mountinfo", "r", encoding="utf-8") as handle:
                 mountinfo = handle.read()
             roles = []
             for item in role_registry.list():

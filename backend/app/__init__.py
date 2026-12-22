@@ -12,6 +12,9 @@ from werkzeug.utils import safe_join
 from .services.drives import DriveDiscoveryError, discover_drives
 from .services.system import collect_system_metrics
 from .auth_store import AuthStoreError, create_password, is_configured, verify_password
+from .services.roles import (
+    RoleConflict, RoleRegistryError, RoleValidationError, StorageRoleRegistry,
+)
 from .services.registry import (
     DriveRegistry,
     RegistrationConflict,
@@ -20,7 +23,7 @@ from .services.registry import (
 )
 
 
-def create_app(drive_provider=None, registry_path=None, config=None, storage_runner=None, samba_runner=None):
+def create_app(drive_provider=None, registry_path=None, config=None, storage_runner=None, samba_runner=None, role_registry_path=None):
     app = Flask(__name__, static_folder=None)
     repository_root = Path(__file__).resolve().parents[2]
     app.config.update(
@@ -43,6 +46,8 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
     provider = drive_provider or discover_drives
     configured_registry_path = registry_path or os.environ.get("NAS_REGISTRY_PATH")
     registry = DriveRegistry(configured_registry_path or os.path.join(app.instance_path, "registrations.json"))
+    configured_role_registry_path = role_registry_path or os.environ.get("NAS_ROLE_REGISTRY_PATH")
+    role_registry = StorageRoleRegistry(configured_role_registry_path or os.path.join(app.instance_path, "storage-roles.json"))
     allowed_filesystems = {"ntfs", "exfat", "vfat", "ext4"}
 
     def run_storage_helper(operation, uuid, filesystem, name):
@@ -259,6 +264,60 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
         except RegistryError:
             app.logger.exception("Drive registration failed")
             return jsonify({"error": "Unable to save this registration."}), 503
+
+    @app.get("/api/roles")
+    @login_required
+    def storage_roles():
+        try:
+            registrations_by_uuid = {item["uuid"]: item for item in registry.list()}
+            current_drives = {item.get("uuid"): item for item in provider() if item.get("uuid")}
+            roles = []
+            for item in role_registry.list():
+                drive = current_drives.get(item["uuid"])
+                registration = registrations_by_uuid.get(item["uuid"])
+                enriched = dict(item)
+                enriched["drive_connected"] = drive is not None
+                enriched["drive_registered"] = registration is not None
+                enriched["drive_name"] = registration.get("name") if registration else None
+                enriched["current_mountpoints"] = list(drive.get("mountpoints") or []) if drive else []
+                # The stable service path is a contract only in this milestone.
+                # No mountpoint is created and no service consumes it yet.
+                enriched["activation"] = "metadata-only"
+                roles.append(enriched)
+            return jsonify({"roles": roles})
+        except (RoleRegistryError, RegistryError, KeyError, TypeError):
+            app.logger.exception("Logical storage role list failed")
+            return jsonify({"error": "Logical storage roles are temporarily unavailable."}), 503
+        except DriveDiscoveryError:
+            return jsonify({"error": "Drive discovery is temporarily unavailable."}), 503
+
+    @app.post("/api/roles")
+    @login_required
+    @csrf_required
+    def create_storage_role():
+        payload = request.get_json(silent=True)
+        if not isinstance(payload, dict):
+            return jsonify({"error": "A JSON request is required."}), 400
+        uuid = payload.get("uuid")
+        try:
+            registration = next((item for item in registry.list() if item.get("uuid") == uuid), None)
+            if registration is None:
+                return jsonify({"error": "Register this drive before assigning a logical storage role."}), 404
+            role = role_registry.create(
+                role_id=payload.get("role_id"),
+                name=payload.get("name"),
+                uuid=uuid,
+                filesystem=registration.get("filesystem"),
+                dataset=payload.get("dataset", ""),
+            )
+            return jsonify({"role": role, "activation": "metadata-only"}), 201
+        except RoleValidationError as exc:
+            return jsonify({"error": str(exc)}), 400
+        except RoleConflict as exc:
+            return jsonify({"error": str(exc)}), 409
+        except (RoleRegistryError, RegistryError):
+            app.logger.exception("Logical storage role creation failed")
+            return jsonify({"error": "Unable to save this logical storage role."}), 503
 
     def manage_share(operation):
         payload = request.get_json(silent=True)

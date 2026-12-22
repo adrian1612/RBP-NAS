@@ -65,7 +65,7 @@ def install_prerequisites(*, confirmation, runner=_run):
         raise PackageInstallError("apt-get is unavailable; no packages were changed.")
     environment = os.environ.copy()
     environment["DEBIAN_FRONTEND"] = "noninteractive"
-    _run(
+    runner(
         [APT_GET, "install", "--no-install-recommends", "--no-upgrade", "--yes", "--", *missing],
         timeout=COMMAND_TIMEOUT, env=environment,
     )

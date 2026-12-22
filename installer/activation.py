@@ -1,0 +1,242 @@
+"""Explicit, rollback-aware activation of the RBP-NAS systemd service."""
+import ipaddress
+import json
+import os
+import re
+import stat
+import subprocess
+import urllib.request
+from pathlib import Path
+
+if __package__ in {None, ""}:
+    import sudoers
+    import validators
+    from transaction import FileTransaction
+else:
+    from . import sudoers, validators
+    from .transaction import FileTransaction
+
+CONFIRMATION_PHRASE = "ACTIVATE RBP-NAS SERVICES"
+SYSTEMCTL = "/usr/bin/systemctl"
+SUDO = "/usr/bin/sudo"
+SERVICE_NAME = "rbp-nas.service"
+SUDOERS_NAME = "rbp-nas"
+SUDOERS_MODE = 0o440
+ENV_PATH = Path("/etc/rbp-nas/rbp-nas.env")
+HEALTH_URL = "http://127.0.0.1:5000/api/health"
+COMMAND_TIMEOUT = 30
+
+
+class ActivationError(RuntimeError):
+    """Raised when activation or its rollback cannot be completed safely."""
+
+
+def _validate_listen_address(value):
+    if not isinstance(value, str):
+        raise ActivationError("Listen address must be an IP address.")
+    try:
+        address = ipaddress.ip_address(value)
+    except ValueError as exc:
+        raise ActivationError("Listen address must be a literal IP address, not a hostname.") from exc
+    if address.is_unspecified or address.is_multicast or address.is_link_local:
+        raise ActivationError("Listen address must be loopback or a specific private LAN address.")
+    if not address.is_loopback and (address.is_global or not address.is_private):
+        raise ActivationError("Public or non-private listen addresses are not allowed.")
+    return str(address)
+
+
+def _safe_regular_file(path, *, expected_mode=None, max_bytes=128 * 1024):
+    path = Path(path)
+    try:
+        info = path.lstat()
+    except OSError as exc:
+        raise ActivationError(f"Required installer file is unavailable: {path}") from exc
+    if not stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode):
+        raise ActivationError(f"Installer file must be a regular non-symlink file: {path}")
+    if info.st_uid != os.geteuid() or info.st_size > max_bytes:
+        raise ActivationError(f"Installer file ownership or size is unsafe: {path}")
+    if expected_mode is not None and stat.S_IMODE(info.st_mode) != expected_mode:
+        raise ActivationError(f"Installer file permissions are unsafe: {path}")
+    return info
+
+
+def _safe_root_directory(path):
+    path = Path(path)
+    try:
+        info = path.lstat()
+    except OSError as exc:
+        raise ActivationError(f"Required system directory is unavailable: {path}") from exc
+    if not stat.S_ISDIR(info.st_mode) or stat.S_ISLNK(info.st_mode):
+        raise ActivationError(f"System path must be a real directory: {path}")
+    if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) & 0o022:
+        raise ActivationError(f"System directory ownership or permissions are unsafe: {path}")
+    return path
+
+
+def _updated_environment(path, listen_address):
+    info = _safe_regular_file(path, max_bytes=64 * 1024)
+    if stat.S_IMODE(info.st_mode) & 0o007:
+        raise ActivationError("Runtime environment file must not be accessible by other users.")
+    try:
+        raw = Path(path).read_text(encoding="utf-8")
+    except (OSError, UnicodeError) as exc:
+        raise ActivationError("Runtime environment file is unavailable or invalid UTF-8.") from exc
+    lines = raw.splitlines()
+    matches = [line for line in lines if line.startswith("NAS_HOST=")]
+    if len(matches) > 1:
+        raise ActivationError("Runtime environment contains duplicate NAS_HOST settings.")
+    if matches:
+        lines = [line for line in lines if not line.startswith("NAS_HOST=")]
+    lines.append(f"NAS_HOST={listen_address}")
+    return ("\n".join(lines) + "\n").encode("utf-8"), info
+
+
+def _run(runner, command, *, timeout=COMMAND_TIMEOUT, stage="activation"):
+    try:
+        result = runner(command, capture_output=True, text=True, timeout=timeout, check=False)
+    except subprocess.TimeoutExpired as exc:
+        raise ActivationError(f"{stage} command timed out.") from exc
+    except OSError as exc:
+        raise ActivationError(f"{stage} command is unavailable.") from exc
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout or "command failed").strip()
+        detail = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", detail)[:1200]
+        raise ActivationError(f"{stage} failed: {detail}")
+    return result
+
+
+def _check_health(checker):
+    try:
+        response = checker(HEALTH_URL, timeout=5)
+        payload = json.loads(response.decode("utf-8") if isinstance(response, bytes) else response)
+    except Exception as exc:
+        raise ActivationError("Local RBP-NAS health endpoint did not return valid JSON.") from exc
+    if not isinstance(payload, dict) or payload.get("status") != "ok" or payload.get("service") != "rbp-nas-api":
+        raise ActivationError("Local RBP-NAS health endpoint returned an unexpected response.")
+
+
+def _http_health(url, *, timeout):
+    with urllib.request.urlopen(url, timeout=timeout) as response:
+        if response.status != 200:
+            raise ActivationError("Local RBP-NAS health endpoint did not return HTTP 200.")
+        return response.read(4096)
+
+
+def _sudo_checks(username):
+    samples = (
+        ("/usr/local/libexec/rbp-nas-storage", "inventory"),
+        ("/usr/local/libexec/rbp-nas-storage", "mount", "0000000000000000", "ntfs", "activation-check"),
+        ("/usr/local/libexec/rbp-nas-storage", "unmount", "0000000000000000", "ntfs", "activation-check"),
+        ("/usr/local/libexec/rbp-nas-samba", "add", "0000000000000000", "activation-check"),
+        ("/usr/local/libexec/rbp-nas-samba", "remove", "0000000000000000", "activation-check"),
+        ("/usr/local/libexec/rbp-nas-samba", "status", "0000000000000000", "activation-check"),
+        ("/usr/local/libexec/rbp-nas-samba", "disconnect", "0000000000000000", "activation-check"),
+    )
+    return [[SUDO, "-n", "-l", "-U", username, *sample] for sample in samples]
+
+
+def activate_services(*, username, confirmation, listen_address="127.0.0.1",
+                      systemd_dir=validators.SYSTEMD_UNIT_DIR,
+                      sudoers_candidate_dir=validators.SUDOERS_CANDIDATE_DIR,
+                      sudoers_live_dir="/etc/sudoers.d",
+                      environment_path=ENV_PATH,
+                      backup_root="/var/lib/rbp-nas-installer-backups",
+                      runner=subprocess.run, health_checker=_http_health,
+                      effective_uid=None):
+    """Activate the service after explicit confirmation; retain a retryable journal on failed cleanup."""
+    if confirmation != CONFIRMATION_PHRASE:
+        raise ActivationError(f"Explicit owner confirmation required: {CONFIRMATION_PHRASE}.")
+    if (not isinstance(username, str) or not sudoers.USERNAME_PATTERN.fullmatch(username)
+            or username == "root"):
+        raise ActivationError("A valid non-root service account is required.")
+    if (os.geteuid() if effective_uid is None else effective_uid) != 0:
+        raise ActivationError("Service activation must be run as root.")
+    listen_address = _validate_listen_address(listen_address)
+
+    systemd_dir = _safe_root_directory(systemd_dir)
+    sudoers_live_dir = _safe_root_directory(sudoers_live_dir)
+    candidate_dir = Path(sudoers_candidate_dir)
+    _safe_root_directory(candidate_dir.parent)
+    _safe_root_directory(candidate_dir)
+    unit = systemd_dir / SERVICE_NAME
+    candidate = candidate_dir / SUDOERS_NAME
+    live_policy = sudoers_live_dir / SUDOERS_NAME
+    _safe_regular_file(unit, expected_mode=0o644)
+    _safe_regular_file(candidate, expected_mode=SUDOERS_MODE)
+    if live_policy.exists() or live_policy.is_symlink():
+        raise ActivationError("An RBP-NAS sudoers policy already exists; refusing to overwrite it.")
+    if candidate.read_text(encoding="utf-8") != sudoers.render_sudoers_policy(username):
+        raise ActivationError("Private sudoers candidate does not match the fixed least-privilege policy.")
+    unit_text = unit.read_text(encoding="utf-8")
+    if unit_text.count(f"User={username}\n") != 1 or "Description=RBP-NAS" not in unit_text:
+        raise ActivationError("Installed systemd unit does not match the selected RBP-NAS service identity.")
+    env_content, env_info = _updated_environment(environment_path, listen_address)
+
+    try:
+        validators.validate_systemd_candidate(unit)
+        validators.validate_sudoers_candidate(candidate)
+    except validators.CandidateValidationError as exc:
+        raise ActivationError(f"Inactive configuration candidate validation failed: {exc}") from exc
+
+    transaction = FileTransaction(
+        backup_root,
+        allowed_roots=(sudoers_live_dir, Path(environment_path).parent),
+    )
+    transaction.__enter__()
+    daemon_reloaded = False
+    service_may_be_active = False
+    try:
+        transaction.replace_file(
+            environment_path, env_content,
+            mode=stat.S_IMODE(env_info.st_mode), uid=env_info.st_uid, gid=env_info.st_gid,
+        )
+        transaction.replace_file(live_policy, candidate.read_bytes(), mode=SUDOERS_MODE, uid=0, gid=0)
+        _run(runner, [validators.VISUDO, "-cf", str(live_policy)], stage="Live sudoers validation")
+        for command in _sudo_checks(username):
+            _run(runner, command, stage="Restricted helper authorization check")
+        _run(runner, [SYSTEMCTL, "daemon-reload"], stage="systemd daemon-reload")
+        daemon_reloaded = True
+        service_may_be_active = True
+        _run(runner, [SYSTEMCTL, "enable", "--now", SERVICE_NAME], stage="service enable/start")
+        _run(runner, [SYSTEMCTL, "is-active", "--quiet", SERVICE_NAME], stage="service active-state verification")
+        _check_health(health_checker)
+        backup = transaction.commit()
+    except Exception as original:
+        cleanup_errors = []
+        if service_may_be_active:
+            try:
+                _run(runner, [SYSTEMCTL, "disable", "--now", SERVICE_NAME], stage="service rollback")
+            except Exception as exc:
+                cleanup_errors.append(str(exc))
+        if daemon_reloaded:
+            try:
+                _run(runner, [SYSTEMCTL, "daemon-reload"], stage="systemd rollback reload")
+            except Exception as exc:
+                cleanup_errors.append(str(exc))
+        if not cleanup_errors:
+            try:
+                transaction.rollback()
+            except Exception as exc:
+                cleanup_errors.append(f"transaction rollback: {exc}")
+        if cleanup_errors:
+            raise ActivationError(
+                f"{original}; rollback is incomplete and the transaction journal was retained where possible: "
+                + "; ".join(cleanup_errors)
+            ) from original
+        raise ActivationError(f"{original}; service activation was rolled back.") from original
+
+    return {
+        "state": "service-active-and-healthy",
+        "service": SERVICE_NAME,
+        "service_user": username,
+        "listen_address": listen_address,
+        "health_endpoint": HEALTH_URL,
+        "sudoers_policy": str(live_policy),
+        "sudoers_permissions_checked": len(_sudo_checks(username)),
+        "backup": backup,
+        "systemd_reloaded": True,
+        "service_enabled": True,
+        "service_started": True,
+        "health_verified": True,
+        "warning": "Existing independent sudo rules for this account are not audited by this activation step.",
+    }

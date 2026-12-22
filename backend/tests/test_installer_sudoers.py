@@ -18,6 +18,8 @@ def test_policy_grants_only_fixed_rbp_nas_helpers_and_operations():
     assert "/usr/local/libexec/rbp-nas-storage inventory" in policy
     assert "/usr/local/libexec/rbp-nas-storage mount *" in policy
     assert "/usr/local/libexec/rbp-nas-storage unmount *" in policy
+    assert "/usr/local/libexec/rbp-nas-storage role-mount *" in policy
+    assert "/usr/local/libexec/rbp-nas-storage role-unmount *" in policy
     for operation in ("add", "remove", "status", "disconnect"):
         assert f"/usr/local/libexec/rbp-nas-samba {operation} *" in policy
     assert "ALL=(ALL)" not in policy

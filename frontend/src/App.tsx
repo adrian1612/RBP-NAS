@@ -235,7 +235,7 @@ export default function App() {
           <div><p className="text-xs text-slate-500">Load average</p><p className="mt-1 text-lg font-semibold">{systemMetrics?.load_average ? systemMetrics.load_average[0].toFixed(2) : "Unavailable"}</p><p className="text-xs text-slate-500">1 minute</p></div>
         </div>
         {systemError && <p className="mt-3 text-xs text-amber-700">Unable to retrieve system metrics. The storage manager may still be available.</p>}
-        {!!systemMetrics?.warnings.length && <ul className="mt-3 space-y-1 text-xs text-amber-700">{systemMetrics.warnings.map(warning=><li key={warning}>• {warning}</li>)}</ul>}
+        {!!systemMetrics?.warnings?.length && <ul className="mt-3 space-y-1 text-xs text-amber-700">{systemMetrics.warnings.map(warning=><li key={warning}>• {warning}</li>)}</ul>}
       </section>
       {loading ? <p role="status" className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">Scanning connected drives…</p> :
        drives.length===0 ? <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center"><FontAwesomeIcon icon={faHardDrive} className="text-3xl text-slate-400"/><h3 className="mt-3 font-semibold text-slate-800">No partitions found</h3><p className="mt-1 text-sm text-slate-500">Connect a USB drive, then refresh this page.</p></div> :

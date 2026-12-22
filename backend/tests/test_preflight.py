@@ -32,8 +32,6 @@ def make_host(tmp_path, *, memory_mib=1024, free_bytes=2 * 1024**3, ports=""):
             return SimpleNamespace(returncode=0, stdout="installed")
         if command[0].endswith("/ss"):
             return SimpleNamespace(returncode=0, stdout=ports)
-        if command[0].endswith("dpkg-query"):
-            return SimpleNamespace(returncode=0, stdout="installed")
         if command[:2] == ["systemctl", "is-active"]:
             return SimpleNamespace(returncode=3, stdout="inactive")
         return SimpleNamespace(returncode=0, stdout="")
@@ -160,7 +158,7 @@ def test_preflight_warns_when_mount_inspection_cannot_run(tmp_path):
         system_root=tmp_path / "root", proc_root=tmp_path / "proc", machine="aarch64",
         disk_usage_fn=lambda _: SimpleNamespace(free=2 * 1024**3),
         which_fn=lambda name: f"/usr/bin/{name}" if name in {"apt-get", "ss", "dpkg-query"} else None,
-        command_fn=lambda command, timeout=3: SimpleNamespace(returncode=1, stdout="") if command[0] == "findmnt" else SimpleNamespace(returncode=0, stdout=""),
+        command_fn=lambda command, timeout=3: (SimpleNamespace(returncode=0, stdout="installed") if command[0].endswith("dpkg-query") else (SimpleNamespace(returncode=1, stdout="") if command[0] == "findmnt" else SimpleNamespace(returncode=0, stdout=""))),
         network_fn=lambda: (True, "online"),
     )
     item = next(item for item in report["checks"] if item["id"] == "existing_mounts")

@@ -102,6 +102,7 @@ class FileTransaction:
             backup = self.backup_dir / f"{len(self._actions):04d}.backup"
             shutil.copyfile(target, backup, follow_symlinks=False)
             shutil.copystat(target, backup, follow_symlinks=False)
+            os.chmod(backup, 0o600)
             with backup.open("rb") as stream:
                 os.fsync(stream.fileno())
 
@@ -123,7 +124,7 @@ class FileTransaction:
             except OSError:
                 pass
             if backup is not None:
-                self._restore(target, backup)
+                self._restore(target, backup, info.st_uid, info.st_gid)
             elif target.exists():
                 target.unlink()
             raise TransactionError("Atomic file replacement failed; prior state was restored.") from exc
@@ -132,11 +133,13 @@ class FileTransaction:
             "target": str(target),
             "backup": str(backup) if backup else None,
             "created": not existing,
+            "uid": info.st_uid if existing else None,
+            "gid": info.st_gid if existing else None,
         })
         return {"target": str(target), "created": not existing, "backup": str(backup) if backup else None}
 
     @staticmethod
-    def _restore(target, backup):
+    def _restore(target, backup, uid=None, gid=None):
         fd, temporary_name = tempfile.mkstemp(prefix=".rbp-nas-restore-", dir=target.parent)
         temporary = Path(temporary_name)
         try:
@@ -145,6 +148,8 @@ class FileTransaction:
                 output.flush()
                 os.fsync(output.fileno())
             shutil.copystat(backup, temporary, follow_symlinks=False)
+            if uid is not None and gid is not None:
+                os.chown(temporary, uid, gid)
             os.replace(temporary, target)
             _fsync_directory(target.parent)
         except Exception:
@@ -166,7 +171,7 @@ class FileTransaction:
                         target.unlink()
                         _fsync_directory(target.parent)
                 else:
-                    self._restore(target, Path(action["backup"]))
+                    self._restore(target, Path(action["backup"]), action.get("uid"), action.get("gid"))
             except OSError as exc:
                 errors.append(f"{target}: {exc.__class__.__name__}")
         self._closed = True
@@ -186,7 +191,7 @@ class FileTransaction:
         temporary = self.backup_dir / ".transaction.json.tmp"
         with temporary.open("x", encoding="utf-8") as stream:
             json.dump(record, stream, indent=2, sort_keys=True)
-            stream.write("\\n")
+            stream.write("\n")
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(temporary, journal)

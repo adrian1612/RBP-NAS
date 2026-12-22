@@ -44,8 +44,36 @@ def _is_within(path, root):
 
 def _safe_directory(path, *, create=False):
     path = Path(path)
+    if not path.is_absolute():
+        raise TransactionError("Transaction directories must use absolute paths.")
+    # Reject symlinked ancestors before creating or trusting a private directory.
+    for component in (path, *path.parents):
+        if component == Path("/"):
+            break
+        try:
+            info = component.lstat()
+        except FileNotFoundError:
+            continue
+        except OSError as exc:
+            raise TransactionError("Unable to inspect transaction directory path.") from exc
+        if stat.S_ISLNK(info.st_mode):
+            raise TransactionError("Transaction directory path contains a symbolic link.")
     if create:
-        path.mkdir(parents=True, exist_ok=True, mode=0o700)
+        parent = path.parent
+        try:
+            parent_info = parent.lstat()
+        except OSError as exc:
+            raise TransactionError("Transaction directory parent must already exist.") from exc
+        if (not stat.S_ISDIR(parent_info.st_mode) or stat.S_ISLNK(parent_info.st_mode)
+                or parent_info.st_uid != os.geteuid() or stat.S_IMODE(parent_info.st_mode) & 0o022):
+            raise TransactionError("Transaction directory parent ownership or permissions are unsafe.")
+        try:
+            path.mkdir(mode=0o700)
+            _fsync_directory(parent)
+        except FileExistsError:
+            pass
+        except OSError as exc:
+            raise TransactionError("Unable to create private transaction directory.") from exc
     try:
         info = path.lstat()
     except OSError as exc:
@@ -146,7 +174,10 @@ def _read_journal(directory):
         raise TransactionError("Transaction journal is missing or invalid.") from exc
     if not isinstance(record, dict) or record.get("product") != "RBP-NAS" or record.get("schema") != SCHEMA_VERSION:
         raise TransactionError("Unsupported transaction journal.")
-    if record.get("transaction_id") != Path(directory).name or not isinstance(record.get("actions"), list):
+    if (not isinstance(record.get("transaction_id"), str)
+            or not re.fullmatch(r"[0-9a-f]{32}", record["transaction_id"])
+            or record.get("transaction_id") != Path(directory).name
+            or not isinstance(record.get("actions"), list)):
         raise TransactionError("Transaction journal identity or actions are invalid.")
     if record.get("state") not in {"applying", "rollback_failed", "committed", "rolled_back"}:
         raise TransactionError("Transaction journal state is invalid.")
@@ -167,6 +198,8 @@ def _validate_recovery(directory, backup_root, allowed_roots, record):
         if kind == "file":
             if set(action) != {"kind", "target", "backup", "created", "uid", "gid", "mode", "sha256"}:
                 raise TransactionError("File transaction action schema is invalid.")
+            if not isinstance(action["target"], str):
+                raise TransactionError("File transaction target must be a string.")
             target = _validate_target(action["target"], allowed_roots)
             if not isinstance(action["created"], bool):
                 raise TransactionError("File transaction action type is invalid.")
@@ -178,9 +211,10 @@ def _validate_recovery(directory, backup_root, allowed_roots, record):
                 expected_name = f"{index:04d}.backup"
                 if action["backup"] != expected_name:
                     raise TransactionError("Backup reference is invalid.")
-                if (not isinstance(action["uid"], int) or not isinstance(action["gid"], int)
-                        or not isinstance(action["mode"], int) or not 0 <= action["mode"] <= 0o777
-                        or not isinstance(action["sha256"], str) or len(action["sha256"]) != 64):
+                if (not isinstance(action["uid"], int) or isinstance(action["uid"], bool) or action["uid"] < 0
+                        or not isinstance(action["gid"], int) or isinstance(action["gid"], bool) or action["gid"] < 0
+                        or not isinstance(action["mode"], int) or isinstance(action["mode"], bool) or not 0 <= action["mode"] <= 0o777
+                        or not isinstance(action["sha256"], str) or not re.fullmatch(r"[0-9a-f]{64}", action["sha256"])):
                     raise TransactionError("Backup metadata is invalid.")
                 backup = directory / expected_name
                 try:
@@ -194,6 +228,8 @@ def _validate_recovery(directory, backup_root, allowed_roots, record):
         elif kind == "directory":
             if set(action) != {"kind", "target", "created", "uid", "gid", "mode"}:
                 raise TransactionError("Directory transaction action schema is invalid.")
+            if not isinstance(action["target"], str):
+                raise TransactionError("Directory transaction target must be a string.")
             target = _validate_directory_target(action["target"], allowed_roots)
             if action["created"] is not True:
                 raise TransactionError("Only newly created directories may be rolled back.")

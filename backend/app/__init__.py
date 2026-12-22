@@ -187,8 +187,10 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
                 return jsonify({"error": "Only unmounted partitions can be registered right now."}), 409
             if not drive.get("removable"):
                 return jsonify({"error": "Only removable USB partitions can be registered."}), 403
-            if not drive.get("filesystem"):
-                return jsonify({"error": "This partition has no recognized filesystem."}), 400
+            if drive.get("filesystem") not in allowed_filesystems:
+                return jsonify({"error": "This filesystem is not supported for managed storage."}), 400
+            if drive.get("read_only"):
+                return jsonify({"error": "Read-only partitions cannot be registered for managed storage."}), 403
             return jsonify({"registration": registry.register(drive, payload.get("name"))}), 201
         except DriveDiscoveryError:
             return jsonify({"error": "Drive discovery is temporarily unavailable."}), 503
@@ -213,7 +215,7 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
                 drive = next((item for item in provider() if item.get("uuid") == uuid), None)
                 if not drive:
                     return jsonify({"error": "That drive is not connected."}), 404
-                if not drive.get("removable") or drive.get("filesystem") not in allowed_filesystems or drive.get("status") == "protected":
+                if not drive.get("removable") or drive.get("filesystem") not in allowed_filesystems or drive.get("read_only") or drive.get("status") == "protected":
                     return jsonify({"error": "This drive is not eligible for a Samba share."}), 403
                 expected = "/mnt/rbp-nas/" + registration.get("name", "")
                 if drive.get("status") != "mounted" or drive.get("mountpoints") != [expected]:
@@ -261,7 +263,7 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
             if not drive:
                 return jsonify({"error": "That drive is not connected."}), 404
             filesystem = drive.get("filesystem")
-            if not drive.get("removable") or filesystem not in allowed_filesystems:
+            if not drive.get("removable") or filesystem not in allowed_filesystems or drive.get("read_only"):
                 return jsonify({"error": "This drive or filesystem is not eligible for managed storage."}), 403
             if drive.get("status") == "protected":
                 return jsonify({"error": "Protected volumes cannot be managed."}), 403

@@ -72,7 +72,7 @@ def test_renders_systemd_template_with_validated_user_group_and_path():
     assert "@NAS_" not in rendered
 
 
-@pytest.mark.parametrize("path", ["relative/path", "/opt/../etc", "/opt/rbp nas", "/opt/rbp-nas/", "/"])
+@pytest.mark.parametrize("path", ["relative/path", "/opt/../etc", "/opt/rbp nas", "/opt/rbp-nas/", "//opt/rbp-nas", "/"])
 def test_rejects_unsafe_application_directories(path):
     with pytest.raises(identity_module.IdentityError):
         identity_module.validate_app_dir(path)
@@ -81,3 +81,8 @@ def test_rejects_unsafe_application_directories(path):
 def test_identity_config_contains_only_username_not_numeric_ids():
     identity = identity_module.ServiceIdentity("nasowner", 2345, 3456, "nasgroup")
     assert identity_module.render_identity_config(identity) == '{"username":"nasowner"}\n'
+
+def test_renderer_rejects_unvalidated_identity_object():
+    unsafe = identity_module.ServiceIdentity("bad user", 2345, 3456, "nasgroup")
+    with pytest.raises(identity_module.IdentityError, match="account name"):
+        identity_module.render_identity_config(unsafe)

@@ -3,11 +3,13 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import sys
 
 
 MODULE_PATH = Path(__file__).resolve().parents[2] / "installer" / "identity.py"
 SPEC = importlib.util.spec_from_file_location("rbp_nas_installer_identity", MODULE_PATH)
 identity_module = importlib.util.module_from_spec(SPEC)
+sys.modules[SPEC.name] = identity_module
 SPEC.loader.exec_module(identity_module)
 
 

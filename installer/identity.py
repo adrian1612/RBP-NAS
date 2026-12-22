@@ -78,8 +78,11 @@ def render_systemd_unit(template, identity, app_dir=DEFAULT_APP_DIR):
     }
     rendered = template
     for token, value in replacements.items():
-        if rendered.count(token) != 1:
+        count = rendered.count(token)
+        if count != 1 and token != "@NAS_APP_DIR@":
             raise IdentityError(f"Systemd template must contain exactly one {token} placeholder.")
+        if count < 1:
+            raise IdentityError(f"Systemd template must contain {token} placeholder(s).")
         rendered = rendered.replace(token, value)
     if re.search(r"@[A-Z0-9_]+@", rendered):
         raise IdentityError("Systemd template contains an unresolved placeholder.")

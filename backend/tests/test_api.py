@@ -43,7 +43,7 @@ def test_api_requires_login():
 
 
 def test_login_rejects_wrong_password():
-    client = create_app(config={"TESTING": True, "NAS_ADMIN_PASSWORD": "correct", "SECRET_KEY": "test"})
+    client = create_app(config={"TESTING": True, "NAS_ADMIN_PASSWORD": "correct", "SECRET_KEY": "test"}).test_client()
     csrf = client.get("/api/session").get_json()["csrfToken"]
     response = client.post("/api/login", json={"password": "wrong"}, headers={"X-CSRF-Token": csrf})
     assert response.status_code == 401

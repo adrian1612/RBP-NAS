@@ -69,6 +69,7 @@ The Samba helper manages only a marked RBP-NAS block at the end of /etc/samba/sm
 - Verifies the UUID belongs to one writable removable partition with a supported filesystem.
 - Confirms that the partition is mounted at /mnt/rbp-nas/<registered-name>.
 - Uses a generated section identifier rather than user-provided text.
+- Adds a Samba pre-exec check that verifies the expected UUID is still mounted at the share path before a client connects; connections are refused if the check fails.
 - Builds a temporary candidate and validates it with testparm.
 - Creates /etc/samba/smb.conf.rbp-nas.bak on the first successful change.
 - Atomically replaces the configuration and asks Samba to reload it; if reload fails, it restores the prior content.

@@ -30,7 +30,8 @@ export default function App() {
   const [error, setError] = useState("");
   const [formUuid, setFormUuid] = useState<string | null>(null);
   const [driveName, setDriveName] = useState("");
-  const [saving, setSaving] = useState(false);\n  const [storageBusy, setStorageBusy] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [storageBusy, setStorageBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
 
   const loadDrives = useCallback(async () => {

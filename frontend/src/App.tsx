@@ -30,7 +30,7 @@ export default function App() {
   const [error, setError] = useState("");
   const [formUuid, setFormUuid] = useState<string | null>(null);
   const [driveName, setDriveName] = useState("");
-  const [saving, setSaving] = useState(false);
+  const [saving, setSaving] = useState(false);\n  const [storageBusy, setStorageBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
 
   const loadDrives = useCallback(async () => {
@@ -87,6 +87,30 @@ export default function App() {
     } finally {
       setAuthenticated(false); setDrives([]); setRegistrations([]); setNotice(""); setError("");
     }
+  }
+
+
+  async function manageStorage(uuid: string, operation: "mount" | "unmount", name: string) {
+    const verb = operation === "mount" ? "mount" : "unmount";
+    const warning = operation === "mount"
+      ? `Mount "${name}" now? This does not format or erase the drive.`
+      : `Unmount "${name}" now? Files currently in use may prevent a normal unmount.`;
+    if (!window.confirm(warning)) return;
+    setStorageBusy(uuid); setError(""); setNotice("");
+    try {
+      const response = await fetch(`/api/storage/${operation}`, {
+        method: "POST",
+        headers: {"Content-Type":"application/json", "X-CSRF-Token":csrfToken},
+        body: JSON.stringify({uuid}),
+      });
+      const data = await response.json() as {error?:string; message?:string};
+      if (response.status === 401) { setAuthenticated(false); throw new Error("Your session expired. Please sign in again."); }
+      if (!response.ok) throw new Error(data.error || `Unable to ${verb} drive.`);
+      setNotice(data.message || `Drive ${verb} completed.`);
+      await loadDrives();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : `Unable to ${verb} drive.`);
+    } finally { setStorageBusy(null); }
   }
 
   async function submitRegistration(uuid: string) {
@@ -153,7 +177,13 @@ export default function App() {
                <button type="button" onClick={()=>{setFormUuid(null);setDriveName("");}} className="rounded-lg px-3 py-2 text-sm text-slate-600">Cancel</button>
              </form>:<button onClick={()=>{setFormUuid(drive.uuid);setDriveName(drive.label||drive.model||"");setError("");}} className="inline-flex items-center gap-2 rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700"><FontAwesomeIcon icon={faPlus}/> Register drive</button>}
            </div>}
-           {registration&&<p className="mt-4 border-t border-slate-100 pt-4 text-xs text-slate-500">Registered by UUID. No mount or disk changes have been made.</p>}
+           {registration&&<div className="mt-4 border-t border-slate-100 pt-4">
+             <p className="text-xs text-slate-500">Registered by UUID. Storage actions require confirmation.</p>
+             <div className="mt-3 flex flex-wrap gap-2">
+               {drive.status==="unmounted"&&<button onClick={()=>void manageStorage(drive.uuid!,"mount",registration.name)} disabled={storageBusy!==null} className="rounded-lg bg-slate-900 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">{storageBusy===drive.uuid?"Working…":"Mount drive"}</button>}
+               {drive.status==="mounted"&&<button onClick={()=>void manageStorage(drive.uuid!,"unmount",registration.name)} disabled={storageBusy!==null} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700 disabled:opacity-50">{storageBusy===drive.uuid?"Working…":"Unmount drive"}</button>}
+             </div>
+           </div>}
          </article>;
        })}</div>}
       <p className="mt-6 text-xs text-slate-400">Registration only saves a friendly name and drive metadata. It does not mount, format, partition or modify the drive.</p>

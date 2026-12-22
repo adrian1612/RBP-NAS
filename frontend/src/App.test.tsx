@@ -38,3 +38,22 @@ describe("NAS dashboard",()=>{
  });
  it("does not offer registration for a fixed disk",async()=>{mockLoad([{...usb,removable:false}]);render(<App/>);await screen.findByText("Test USB");expect(screen.queryByRole("button",{name:/register drive/i})).not.toBeInTheDocument();});
 });
+ it("mounts a registered drive only after confirmation and sends CSRF",async()=>{
+  const mounted={...usb,mountpoints:["/mnt/rbp-nas/Spare USB"],status:"mounted"};
+  const f=vi.fn()
+   .mockResolvedValueOnce(authenticatedSession)
+   .mockResolvedValueOnce({ok:true,json:async()=>({drives:[usb]})})
+   .mockResolvedValueOnce({ok:true,json:async()=>({registrations:[{uuid:"uuid-1",name:"Spare USB"}]})})
+   .mockResolvedValueOnce({ok:true,json:async()=>({message:"Drive mounted."})})
+   .mockResolvedValueOnce({ok:true,json:async()=>({drives:[mounted]})})
+   .mockResolvedValueOnce({ok:true,json:async()=>({registrations:[{uuid:"uuid-1",name:"Spare USB"}]})});
+  vi.stubGlobal("fetch",f);
+  vi.stubGlobal("confirm",vi.fn(()=>true));
+  render(<App/>);
+  fireEvent.click(await screen.findByRole("button",{name:/mount drive/i}));
+  expect(await screen.findByRole("button",{name:/unmount drive/i})).toBeInTheDocument();
+  expect(await screen.findByText("Drive mounted.")).toBeInTheDocument();
+  const post=f.mock.calls.find(([url,opts])=>url==="/api/storage/mount"&&opts?.method==="POST");
+  expect(post?.[1]?.headers["X-CSRF-Token"]).toBe("csrf-token");
+  expect(JSON.parse(post?.[1]?.body as string)).toEqual({uuid:"uuid-1"});
+ });

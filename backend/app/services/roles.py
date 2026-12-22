@@ -262,7 +262,7 @@ def verify_role_backing(role, drive, mountinfo, stat_func=None, realpath_func=No
         if os.path.commonpath([root_real, candidate_real]) != root_real:
             return {"status": "unsafe-dataset", "verified": False, "reason": "Dataset resolves outside its mounted filesystem."}
         metadata = stat_func(candidate)
-        if not __import__("stat").S_ISDIR(metadata.st_mode):
+        if not stat.S_ISDIR(metadata.st_mode):
             return {"status": "dataset-missing", "verified": False, "reason": "The selected dataset directory does not exist."}
     except (OSError, ValueError):
         return {"status": "dataset-missing", "verified": False, "reason": "The selected dataset directory is unavailable."}

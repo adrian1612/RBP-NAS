@@ -171,6 +171,13 @@ def install_core_payload(package_root, service_identity, *, confirmation,
         _safe_directory(config_dir, required_owner=os.geteuid())
         if stat.S_IMODE(app_dir.stat().st_mode) != 0o755 or stat.S_IMODE(config_dir.stat().st_mode) != 0o750:
             raise PayloadInstallError("Existing installation directory modes differ from the installer manifest.")
+        for file_path in (identity_target, install_manifest_target):
+            try:
+                file_info = file_path.lstat()
+            except OSError as exc:
+                raise PayloadInstallError(f"Installed metadata file is unavailable: {file_path}") from exc
+            if not stat.S_ISREG(file_info.st_mode) or stat.S_ISLNK(file_info.st_mode):
+                raise PayloadInstallError(f"Installed metadata path is not a regular file: {file_path}")
         try:
             current_manifest = json.loads(install_manifest_target.read_text(encoding="utf-8"))
         except (OSError, UnicodeError, json.JSONDecodeError) as exc:

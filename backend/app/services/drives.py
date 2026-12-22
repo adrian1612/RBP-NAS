@@ -6,7 +6,7 @@ class DriveDiscoveryError(RuntimeError):
     """Raised when the operating system cannot provide drive inventory."""
 
 
-LSBLK_COLUMNS = "NAME,PATH,SIZE,TYPE,FSTYPE,LABEL,UUID,MOUNTPOINTS,TRAN,RM,RO,MODEL,SERIAL"
+LSBLK_COLUMNS = "NAME,PATH,SIZE,TYPE,FSTYPE,LABEL,UUID,MAJ:MIN,MOUNTPOINTS,TRAN,RM,RO,MODEL,SERIAL"
 
 # These locations contain the operating system or data already managed by the NAS.
 # They must never be offered as candidates for future mount/unmount actions.
@@ -56,7 +56,7 @@ def parse_lsblk(payload):
             partitions.append({
                 "name": part.get("name"), "path": part.get("path"),
                 "size_bytes": part.get("size"), "filesystem": part.get("fstype"),
-                "label": part.get("label"), "uuid": part.get("uuid"),
+                "label": part.get("label"), "uuid": part.get("uuid"), "major_minor": part.get("maj:min"),
                 "mountpoints": mountpoints, "transport": disk.get("tran"),
                 "removable": bool(disk.get("rm")), "read_only": bool(part.get("ro")),
                 "model": disk.get("model"), "serial": disk.get("serial"),

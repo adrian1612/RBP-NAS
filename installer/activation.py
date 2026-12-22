@@ -98,9 +98,7 @@ def _updated_environment(path, listen_address):
     if matches:
         lines = [line for line in lines if not line.startswith("NAS_HOST=")]
     lines.append(f"NAS_HOST={listen_address}")
-    return ("
-".join(lines) + "
-").encode("utf-8"), info
+    return ("\n".join(lines) + "\n").encode("utf-8"), info
 
 
 def _run(runner, command, *, timeout=COMMAND_TIMEOUT, stage="activation"):

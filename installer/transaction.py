@@ -182,6 +182,25 @@ def _read_journal(directory):
                        or str(Path(root)) != root for root in roots)
                 or len(set(roots)) != len(roots)):
             raise TransactionError("Transaction journal allowed-root metadata is invalid.")
+        metadata = record.get("metadata")
+        if not isinstance(metadata, dict) or metadata.get("purpose") not in {
+                "generic", "core-payload", "runtime-provision",
+                "configuration-candidates", "service-activation"}:
+            raise TransactionError("Transaction journal purpose metadata is invalid.")
+        purpose = metadata["purpose"]
+        if purpose in {"generic", "core-payload", "configuration-candidates"} and set(metadata) != {"purpose"}:
+            raise TransactionError("Transaction journal purpose metadata contains unexpected fields.")
+        if purpose == "service-activation" and metadata != {"purpose": purpose, "service": "rbp-nas.service"}:
+            raise TransactionError("Service activation journal metadata is invalid.")
+        if purpose == "runtime-provision":
+            if (set(metadata) != {"purpose", "venv_path", "service_uid", "service_gid"}
+                    or not isinstance(metadata["venv_path"], str)
+                    or not Path(metadata["venv_path"]).is_absolute()
+                    or not isinstance(metadata["service_uid"], int) or isinstance(metadata["service_uid"], bool)
+                    or metadata["service_uid"] < 0
+                    or not isinstance(metadata["service_gid"], int) or isinstance(metadata["service_gid"], bool)
+                    or metadata["service_gid"] < 0):
+                raise TransactionError("Runtime recovery metadata is invalid.")
     if (not isinstance(record.get("transaction_id"), str)
             or not re.fullmatch(r"[0-9a-f]{32}", record["transaction_id"])
             or record.get("transaction_id") != Path(directory).name
@@ -347,9 +366,10 @@ def discover_transactions(backup_root):
 class FileTransaction:
     """Track atomic file replacement and empty-directory creation durably."""
 
-    def __init__(self, backup_root, *, allowed_roots=DEFAULT_ALLOWED_ROOTS):
+    def __init__(self, backup_root, *, allowed_roots=DEFAULT_ALLOWED_ROOTS, metadata=None):
         self.backup_root = Path(backup_root)
         self.allowed_roots = tuple(Path(os.path.abspath(root)) for root in allowed_roots)
+        self.metadata = dict(metadata or {"purpose": "generic"})
         self.transaction_id = uuid.uuid4().hex
         self.backup_dir = self.backup_root / self.transaction_id
         self._actions = []
@@ -360,6 +380,7 @@ class FileTransaction:
         return {"product": "RBP-NAS", "schema": SCHEMA_VERSION,
                 "transaction_id": self.transaction_id, "state": state,
                 "allowed_roots": [str(root) for root in self.allowed_roots],
+                "metadata": self.metadata,
                 "actions": self._actions}
 
     def __enter__(self):

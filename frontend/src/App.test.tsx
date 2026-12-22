@@ -37,6 +37,12 @@ describe("NAS dashboard",()=>{
   expect(post?.[1]?.headers["X-CSRF-Token"]).toBe("csrf-token");
  });
  it("does not offer registration for a fixed disk",async()=>{mockLoad([{...usb,removable:false}]);render(<App/>);await screen.findByText("Test USB");expect(screen.queryByRole("button",{name:/register drive/i})).not.toBeInTheDocument();});
+ it("does not offer registration for unsupported or read-only filesystems",async()=>{
+  mockLoad([{...usb,filesystem:"btrfs"},{...usb,uuid:"uuid-2",label:"Read-only USB",read_only:true}]);
+  render(<App/>);
+  expect(await screen.findByText("Read-only USB")).toBeInTheDocument();
+  expect(screen.queryByRole("button",{name:/register drive/i})).not.toBeInTheDocument();
+ });
 });
  it("mounts a registered drive only after confirmation and sends CSRF",async()=>{
   const mounted={...usb,mountpoints:["/mnt/rbp-nas/Spare USB"],status:"mounted"};

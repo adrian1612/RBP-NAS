@@ -1,0 +1,130 @@
+#!/usr/bin/env python3
+"""Root-owned helper for narrowly scoped RBP-NAS mount/unmount operations.
+
+Install as /usr/local/libexec/rbp-nas-storage, owned by root and not writable
+by the web-service account. Never invoke this helper through a shell.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+MOUNT_ROOT = Path("/mnt/rbp-nas")
+NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.-]{0,31}$")
+UUID_RE = re.compile(r"^[A-Fa-f0-9-]{4,128}$")
+FILESYSTEMS = {"ntfs": "ntfs-3g", "exfat": "exfat", "vfat": "vfat", "ext4": "ext4"}
+PROTECTED = {"/", "/boot", "/boot/firmware", "/efi", "/mnt/homelab-drive"}
+
+
+class Refusal(Exception):
+    pass
+
+
+def run(command):
+    return subprocess.run(command, check=True, capture_output=True, text=True, timeout=15)
+
+
+def inventory():
+    result = run(["lsblk", "--json", "--output", "PATH,TYPE,FSTYPE,UUID,RM,RO,MOUNTPOINTS"])
+    payload = json.loads(result.stdout)
+    devices = payload.get("blockdevices")
+    if not isinstance(devices, list):
+        raise Refusal("Unable to verify connected storage.")
+    found = []
+    for disk in devices:
+        for part in disk.get("children") or []:
+            if part.get("type") == "part" and part.get("uuid") == UUID:
+                found.append((disk, part))
+    if len(found) != 1:
+        raise Refusal("The requested filesystem UUID is missing or ambiguous.")
+    disk, part = found[0]
+    if not disk.get("rm"):
+        raise Refusal("Only removable USB storage can be managed.")
+    if part.get("ro"):
+        raise Refusal("The partition is read-only.")
+    if part.get("fstype") != FS:
+        raise Refusal("The filesystem no longer matches the registered drive.")
+    if FS not in FILESYSTEMS:
+        raise Refusal("This filesystem is not supported for managed mounting.")
+    points = [p for p in (part.get("mountpoints") or []) if p]
+    return part, points
+
+
+def safe_target():
+    if not NAME_RE.fullmatch(NAME) or NAME.endswith((".", " ")):
+        raise Refusal("Invalid registered drive name.")
+    MOUNT_ROOT.mkdir(mode=0o755, parents=True, exist_ok=True)
+    root = MOUNT_ROOT.resolve(strict=True)
+    if root != MOUNT_ROOT:
+        raise Refusal("Managed mount root must not be a symlink.")
+    target = MOUNT_ROOT / NAME
+    if target.parent.resolve(strict=True) != root or target.is_symlink():
+        raise Refusal("Unsafe mount path.")
+    return target
+
+
+def mount():
+    part, points = inventory()
+    target = safe_target()
+    if points:
+        raise Refusal("This partition is already mounted. No changes made.")
+    if str(target) in PROTECTED or any(str(target).startswith(p.rstrip("/") + "/") for p in PROTECTED):
+        raise Refusal("Protected mount path.")
+    if target.exists() and (not target.is_dir() or any(target.iterdir())):
+        raise Refusal("Mount directory already exists and is not empty.")
+    target.mkdir(mode=0o755, exist_ok=True)
+    try:
+        run(["mount", "-t", FILESYSTEMS[FS], "-o", "nosuid,nodev", f"UUID={UUID}", str(target)])
+    except Exception:
+        try:
+            target.rmdir()
+        except OSError:
+            pass
+        raise
+    print("mounted")
+
+
+def unmount():
+    part, points = inventory()
+    target = safe_target()
+    if points != [str(target)]:
+        raise Refusal("The partition is not mounted at its registered managed path.")
+    result = run(["findmnt", "--noheadings", "--output", "SOURCE", "--target", str(target)])
+    source = result.stdout.strip()
+    resolved = run(["readlink", "-f", f"/dev/disk/by-uuid/{UUID}"]).stdout.strip()
+    if not source or os.path.realpath(source) != resolved:
+        raise Refusal("Mounted device identity does not match the registered UUID.")
+    # Normal umount only. Busy filesystems are refused; never force or lazy unmount.
+    run(["umount", "--", str(target)])
+    try:
+        target.rmdir()
+    except OSError:
+        pass
+    print("unmounted")
+
+
+def main(argv):
+    global UUID, FS, NAME
+    if os.geteuid() != 0:
+        raise Refusal("This helper must be run with its restricted root permission.")
+    if len(argv) != 4 or argv[0] not in {"mount", "unmount"}:
+        raise Refusal("Invalid helper request.")
+    operation, UUID, FS, NAME = argv
+    if not UUID_RE.fullmatch(UUID):
+        raise Refusal("Invalid filesystem UUID.")
+    if FS not in FILESYSTEMS:
+        raise Refusal("Unsupported filesystem.")
+    if operation == "mount":
+        mount()
+    else:
+        unmount()
+
+
+if __name__ == "__main__":
+    try:
+        main(sys.argv[1:])
+    except (Refusal, OSError, subprocess.SubprocessError, ValueError, KeyError) as exc:
+        print(str(exc) if isinstance(exc, Refusal) else "Storage operation failed.", file=sys.stderr)
+        sys.exit(1)

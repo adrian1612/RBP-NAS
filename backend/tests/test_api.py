@@ -286,7 +286,7 @@ def test_unmount_is_refused_while_managed_share_is_enabled(tmp_path):
 
 def test_unmount_disconnects_only_its_managed_samba_share_before_unmount(tmp_path):
     calls = []
-    current_drive = {**USB, "status": "mounted", "mountpoints": ["/mnt/rbp-nas/Spare USB"]}
+    current_drive = {**USB}
     samba_config = tmp_path / "smb.conf"
     samba_config.write_text(
         "[global]\\n[FamilyPhotos]\\n   path = /mnt/homelab-drive/photos\\n"
@@ -307,6 +307,7 @@ def test_unmount_disconnects_only_its_managed_samba_share_before_unmount(tmp_pat
                        headers={"X-CSRF-Token": csrf}).get_json()["csrfToken"]
     assert client.post("/api/registrations", json={"uuid": "usb-uuid", "name": "Spare USB"},
                        headers={"X-CSRF-Token": csrf}).status_code == 201
+    current_drive.update(status="mounted", mountpoints=["/mnt/rbp-nas/Spare USB"])
 
     response = client.post("/api/storage/unmount", json={"uuid": "usb-uuid"},
                            headers={"X-CSRF-Token": csrf})

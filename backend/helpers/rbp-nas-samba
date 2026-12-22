@@ -39,7 +39,9 @@ def target_for(name):
     if not NAME_RE.fullmatch(name) or name.endswith((".", " ")):
         raise Refusal("Invalid registered drive name.")
     target = MOUNT_ROOT / name
-    if target.parent.resolve(strict=True) != MOUNT_ROOT.resolve(strict=True) or target.is_symlink():
+    if MOUNT_ROOT.is_symlink():
+        raise Refusal("Managed mount root must not be a symlink.")
+    if MOUNT_ROOT.exists() and target.parent.resolve(strict=True) != MOUNT_ROOT.resolve(strict=True):
         raise Refusal("Unsafe managed mount path.")
     return target
 
@@ -69,7 +71,7 @@ def extract_block(content):
     end = content.index(END, start) + len(END)
     if content[end:].strip():
         raise Refusal("Managed Samba section must remain at the end of the configuration.")
-    return content[:start].rstrip() + "\n", content[start + len(BEGIN):end - len(END)].strip("\\n")
+    return content[:start].rstrip() + "\n", content[start + len(BEGIN):end - len(END)].strip("\n")
 
 
 def render_share(uuid, name, target):
@@ -96,7 +98,7 @@ def write_candidate(content, original_stat):
             os.fsync(handle.fileno())
         os.chmod(temp_name, original_stat.st_mode & 0o7777)
         os.chown(temp_name, original_stat.st_uid, original_stat.st_gid)
-        run(["testparm", "--suppress-prompt", "--configfile", temp_name], timeout=30)
+        run(["testparm", "-s", temp_name], timeout=30)
         if not BACKUP.exists():
             shutil.copy2(CONFIG, BACKUP)
         os.replace(temp_name, CONFIG)
@@ -136,6 +138,9 @@ def main(argv):
     if not UUID_RE.fullmatch(uuid):
         raise Refusal("Invalid filesystem UUID.")
     target = target_for(name)
+    if operation == "add":
+        if not MOUNT_ROOT.is_dir() or not target.is_dir():
+            raise Refusal("Managed mount directory is unavailable.")
     content = read_config()
     base, managed = extract_block(content)
     section = share_section(uuid)

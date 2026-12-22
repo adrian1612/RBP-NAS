@@ -59,6 +59,9 @@ def safe_target():
     root = MOUNT_ROOT.resolve(strict=True)
     if root != MOUNT_ROOT:
         raise Refusal("Managed mount root must not be a symlink.")
+    mounted_root = run(["findmnt", "--noheadings", "--output", "TARGET", "--target", str(root)]).stdout.strip()
+    if os.path.realpath(mounted_root) == str(root):
+        raise Refusal("Managed mount root is itself a mount point.")
     target = MOUNT_ROOT / NAME
     if target.parent.resolve(strict=True) != root or target.is_symlink():
         raise Refusal("Unsafe mount path.")

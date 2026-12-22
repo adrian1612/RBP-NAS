@@ -67,9 +67,9 @@ def extract_block(content):
         return content, ""
     start = content.index(BEGIN)
     end = content.index(END, start) + len(END)
-    if content[end:].strip() and not content[end:].startswith("\n"):
-        raise Refusal("Managed Samba section is not isolated.")
-    return content[:start].rstrip() + "\n", content[start:end]
+    if content[end:].strip():
+        raise Refusal("Managed Samba section must remain at the end of the configuration.")
+    return content[:start].rstrip() + "\n", content[start + len(BEGIN):end - len(END)].strip("\\n")
 
 
 def render_share(uuid, name, target):

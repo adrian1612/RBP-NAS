@@ -161,3 +161,24 @@ Usage (from a source checkout with a built frontend archive):
     python3 installer/install.py --archive ./rbp-nas.tar.gz --username admin --stage-dir /var/tmp/rbp-nas-staging/review --confirm 'INSTALL RBP-NAS'
 
 The first command prints a read-only plan. The second creates only the isolated staging tree and candidate files.
+
+
+## 13. Transactional static core payload phase
+
+`installer/payload.py` adds a deliberately limited host-mutation phase after verified archive staging:
+
+- Requires a validated existing non-root service identity and the exact separate owner phrase `INSTALL RBP-NAS CORE FILES`.
+- Re-checks the staged package manifest and tree, rejects symlinks/special files, requires the core backend/frontend/helper inputs, and compiles both privileged Python helpers before mutation.
+- Refuses an existing application destination, existing helper destinations, or existing identity/installer-manifest files. It never merges into or overwrites an existing application or helper installation.
+- Creates a new application tree, installs source/assets as root-readable non-writable files, installs only the two fixed helpers as mode 0755, and writes the username-only trusted identity config plus a root-private ownership manifest.
+- Uses the durable transaction journal for every directory/file operation. A failed operation triggers reverse-order rollback; the transaction journal and backups remain available for recovery.
+- Records exact installed paths, modes, hashes, package version/commit, and selected service username.
+
+Example (the static payload step is intentionally separate from staging):
+
+    sudo python3 installer/install.py --archive ./rbp-nas.tar.gz \
+      --username admin --stage-dir /var/tmp/rbp-nas-staging/release \
+      --confirm 'INSTALL RBP-NAS' --install-core \
+      --install-core-confirm 'INSTALL RBP-NAS CORE FILES'
+
+This step is **not a runnable NAS installation**. It does not install Python runtime dependencies or create a virtual environment; it does not write the systemd unit or sudoers policy; it does not run systemd/visudo validation; it does not reload systemd, grant helper permissions, enable/start services, or run post-install health checks. The application directory and helper/config files are installed transactionally, but the dashboard remains inactive. Existing destination collisions stop the operation before the transaction begins. The current implementation also does not claim race-free protection against a hostile process concurrently changing filesystem paths; installation must run in a controlled root environment with serialized installer execution.

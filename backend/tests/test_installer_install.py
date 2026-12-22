@@ -105,11 +105,48 @@ def test_confirmed_stage_contains_candidates_but_does_not_touch_host(tmp_path, m
 def test_existing_staging_destination_is_never_overwritten(tmp_path):
     destination = tmp_path / "existing"
     destination.mkdir()
-    with pytest.raises(install_module.InstallPlanError, match="new"):
+    with pytest.raises(install_module.InstallPlanError, match="incomplete"):
         install_module.stage_install(
             {"mode": "verified-install-plan"}, tmp_path / "unused",
             destination, confirmation=install_module.CONFIRMATION_PHRASE,
         )
+
+
+def test_identical_archive_staging_rerun_is_a_verified_no_op(tmp_path, monkeypatch):
+    archive_path, checksum = make_archive(tmp_path)
+    monkeypatch.setattr(install_module.identity, "resolve_service_identity", good_identity)
+    plan = install_module.build_install_plan(
+        archive_path, checksum, preflight_report={"can_install": True},
+    )
+    destination = tmp_path / "stage"
+    first = install_module.stage_install(
+        plan, archive_path, destination, confirmation=install_module.CONFIRMATION_PHRASE,
+    )
+    second = install_module.stage_install(
+        plan, archive_path, destination, confirmation=install_module.CONFIRMATION_PHRASE,
+    )
+    assert first["state"] == "staged-not-installed"
+    assert second["state"] == "staging-already-current"
+    assert second["host_modified"] is False
+
+
+def test_staging_rerun_refuses_tampered_extracted_package(tmp_path, monkeypatch):
+    archive_path, checksum = make_archive(tmp_path)
+    monkeypatch.setattr(install_module.identity, "resolve_service_identity", good_identity)
+    plan = install_module.build_install_plan(
+        archive_path, checksum, preflight_report={"can_install": True},
+    )
+    destination = tmp_path / "stage"
+    install_module.stage_install(
+        plan, archive_path, destination, confirmation=install_module.CONFIRMATION_PHRASE,
+    )
+    staged_file = destination / "package/rbp-nas/backend/run.py"
+    staged_file.write_text("tampered")
+    with pytest.raises(install_module.InstallPlanError, match="differs from the verified archive"):
+        install_module.stage_install(
+            plan, archive_path, destination, confirmation=install_module.CONFIRMATION_PHRASE,
+        )
+    assert staged_file.read_text() == "tampered"
 
 
 def test_failed_archive_extraction_cleans_private_staging_tree(tmp_path, monkeypatch):

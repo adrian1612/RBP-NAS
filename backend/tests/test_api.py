@@ -326,7 +326,7 @@ def test_samba_helper_adds_and_removes_only_its_managed_block(tmp_path, monkeypa
         commands.append(command)
         if command[0] == "lsblk":
             return SimpleNamespace(stdout=json.dumps({"blockdevices": [
-                {"rm": True, "children": [{"type": "part", "uuid": "usb-uuid", "fstype": "ntfs", "ro": False}]}
+                {"rm": True, "children": [{"type": "part", "uuid": "a1b2-c3d4", "fstype": "ntfs", "ro": False}]}
             ]}))
         if command[0] == "readlink":
             return SimpleNamespace(stdout="/dev/sdb1\n")
@@ -337,18 +337,18 @@ def test_samba_helper_adds_and_removes_only_its_managed_block(tmp_path, monkeypa
         return SimpleNamespace(stdout="")
 
     monkeypatch.setattr(module, "run", fake_run)
-    module.main(["add", "usb-uuid", "Spare USB"])
+    module.main(["add", "a1b2-c3d4", "Spare USB"])
     added = config.read_text(encoding="utf-8")
     assert backup.read_text(encoding="utf-8") == original
     assert "[FamilyPhotos]" in added and "[ExternalDrive]" in added
     assert module.BEGIN in added and module.END in added
-    assert f"[{module.share_section('usb-uuid')}]" in added
+    assert f"[{module.share_section('a1b2-c3d4')}]" in added
     assert str(target) in added
 
-    module.main(["remove", "usb-uuid", "Spare USB"])
+    module.main(["remove", "a1b2-c3d4", "Spare USB"])
     removed = config.read_text(encoding="utf-8")
     assert "[FamilyPhotos]" in removed and "[ExternalDrive]" in removed
     assert module.BEGIN not in removed and module.END not in removed
-    assert f"[{module.share_section('usb-uuid')}]" not in removed
+    assert f"[{module.share_section('a1b2-c3d4')}]" not in removed
     assert sum(command[0] == "testparm" for command in commands) == 2
     assert sum(command[0] == "smbcontrol" for command in commands) == 2

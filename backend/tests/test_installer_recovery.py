@@ -104,6 +104,97 @@ def test_legacy_journal_is_visible_but_not_automatically_recoverable(tmp_path):
     assert target.read_text() == "after"
 
 
+def test_activation_recovery_stops_service_before_restoring_files(tmp_path, monkeypatch):
+    managed = tmp_path / "managed"
+    managed.mkdir()
+    backup_root = tmp_path / "backups"
+    tx = transaction.FileTransaction(
+        backup_root, allowed_roots=(managed,),
+        metadata={"purpose": "service-activation", "service": "rbp-nas.service"},
+    )
+    target = managed / "sudoers"
+    target.write_text("old")
+    tx.__enter__()
+    tx.replace_file(target, b"new")
+    monkeypatch.setattr(recovery, "RECOVERY_ALLOWED_ROOTS", {str(managed)})
+    commands = []
+
+    def runner(command, **kwargs):
+        commands.append(command)
+        from types import SimpleNamespace
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    result = recovery.rollback_transaction(
+        tx.transaction_id,
+        confirmation=f"ROLL BACK RBP-NAS TRANSACTION {tx.transaction_id}",
+        backup_root=backup_root, effective_uid=0, runner=runner,
+    )
+    assert commands == [
+        [recovery.SYSTEMCTL, "disable", "--now", "rbp-nas.service"],
+        [recovery.SYSTEMCTL, "daemon-reload"],
+    ]
+    assert target.read_text() == "old"
+    assert result["state"] == "rolled_back"
+
+
+def test_activation_recovery_refuses_file_rollback_if_service_cleanup_fails(tmp_path, monkeypatch):
+    managed = tmp_path / "managed"
+    managed.mkdir()
+    backup_root = tmp_path / "backups"
+    tx = transaction.FileTransaction(
+        backup_root, allowed_roots=(managed,),
+        metadata={"purpose": "service-activation", "service": "rbp-nas.service"},
+    )
+    target = managed / "sudoers"
+    target.write_text("old")
+    tx.__enter__()
+    tx.replace_file(target, b"new")
+    monkeypatch.setattr(recovery, "RECOVERY_ALLOWED_ROOTS", {str(managed)})
+
+    def runner(command, **kwargs):
+        from types import SimpleNamespace
+        return SimpleNamespace(returncode=1, stdout="", stderr="service still active")
+
+    with pytest.raises(recovery.RecoveryError, match="no transaction files were rolled back"):
+        recovery.rollback_transaction(
+            tx.transaction_id,
+            confirmation=f"ROLL BACK RBP-NAS TRANSACTION {tx.transaction_id}",
+            backup_root=backup_root, effective_uid=0, runner=runner,
+        )
+    assert target.read_text() == "new"
+
+
+def test_runtime_recovery_removes_only_recorded_virtualenv_before_file_rollback(tmp_path, monkeypatch):
+    managed = tmp_path / "managed"
+    managed.mkdir()
+    backup_root = tmp_path / "backups"
+    venv = tmp_path / "opt/rbp-nas/backend/.venv"
+    (venv / "bin").mkdir(parents=True)
+    (venv / "bin/python").write_text("installer-created")
+    tx = transaction.FileTransaction(
+        backup_root, allowed_roots=(managed,),
+        metadata={
+            "purpose": "runtime-provision", "venv_path": str(venv),
+            "service_uid": __import__("os").getuid(),
+            "service_gid": __import__("os").getgid(),
+        },
+    )
+    target = managed / "runtime-env"
+    target.write_text("old")
+    tx.__enter__()
+    tx.replace_file(target, b"new")
+    monkeypatch.setattr(recovery, "RECOVERY_ALLOWED_ROOTS", {str(managed)})
+    monkeypatch.setattr(recovery, "DEFAULT_RUNTIME_PATH", venv)
+    result = recovery.rollback_transaction(
+        tx.transaction_id,
+        confirmation=f"ROLL BACK RBP-NAS TRANSACTION {tx.transaction_id}",
+        backup_root=backup_root, effective_uid=0,
+    )
+    assert not venv.exists()
+    assert target.read_text() == "old"
+    assert result["state"] == "rolled_back"
+
+
 def test_recovery_requires_root(tmp_path):
     with pytest.raises(recovery.RecoveryError, match="must be run as root"):
         recovery.list_recovery_actions(backup_root=tmp_path / "missing", effective_uid=1000)

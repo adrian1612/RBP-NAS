@@ -80,6 +80,7 @@ def _requirements(path):
 
 def provision_runtime(service_identity, *, app_dir="/opt/rbp-nas",
                       config_dir="/etc/rbp-nas",
+                      state_dir="/var/lib/rbp-nas",
                       backup_root="/var/lib/rbp-nas-installer-backups"):
     """Build backend/.venv as the service account; refuse to replace an existing runtime."""
     identity.validate_identity(service_identity)
@@ -87,6 +88,7 @@ def provision_runtime(service_identity, *, app_dir="/opt/rbp-nas",
     backend = app / "backend"
     config = Path(config_dir)
     backup_root = Path(backup_root)
+    state_dir = Path(state_dir)
     final = backend / ".venv"
     manifest_path = config / "runtime-manifest.json"
 
@@ -100,6 +102,17 @@ def provision_runtime(service_identity, *, app_dir="/opt/rbp-nas",
         if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) & 0o022:
             raise RuntimeProvisionError(f"Runtime directory ownership or permissions are unsafe: {path}")
     environment_path = config / "rbp-nas.env"
+    state_parent = state_dir.parent
+    try:
+        state_parent_info = state_parent.lstat()
+    except OSError as exc:
+        raise RuntimeProvisionError("Persistent application state parent is unavailable.") from exc
+    if (not stat.S_ISDIR(state_parent_info.st_mode) or stat.S_ISLNK(state_parent_info.st_mode)
+            or state_parent_info.st_uid != os.geteuid()
+            or stat.S_IMODE(state_parent_info.st_mode) & 0o022):
+        raise RuntimeProvisionError("Persistent application state parent ownership or permissions are unsafe.")
+    if state_dir.exists() or state_dir.is_symlink():
+        raise RuntimeProvisionError("Persistent application state directory already exists; refusing to adopt or modify it.")
     if (final.exists() or final.is_symlink() or manifest_path.exists() or manifest_path.is_symlink()
             or environment_path.exists() or environment_path.is_symlink()):
         raise RuntimeProvisionError("A runtime, environment file, or runtime manifest already exists; refusing to overwrite it.")
@@ -175,6 +188,7 @@ def provision_runtime(service_identity, *, app_dir="/opt/rbp-nas",
         "requirements": package_lines,
         "manifest": str(manifest_path),
         "environment_file": str(environment_path),
+        "state_dir": str(state_dir),
         "backup": backup,
         "os_packages_installed": False,
         "service_activation": "not performed",

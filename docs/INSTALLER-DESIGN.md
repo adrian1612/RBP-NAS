@@ -144,7 +144,7 @@ The eventual coordinator must write candidates through the transaction layer, va
 
 `installer/sudoers.py` renders a deterministic drop-in for the selected existing non-root service account. It grants passwordless root execution only to the root-owned storage and Samba helper paths and only their documented operation names. It does not grant shell access, arbitrary systemctl, package-manager, or general root commands. The helpers remain responsible for validating every argument and rechecking host state; sudoers argument wildcards do not replace helper-side validation.
 
-The generated drop-in must be written transactionally with root ownership and restrictive permissions, then passed to `validate_sudoers_candidate()` before any helper invocation is enabled. Policy generation and syntax validation are implemented; installation, activation, and end-to-end authorization tests against a real sudo installation are not yet implemented.
+The generated drop-in must be written transactionally with root ownership and restrictive permissions, then passed to `validate_sudoers_candidate()` before any helper invocation is enabled. Policy generation, inactive candidate installation, separately confirmed publication, and mocked authorization checks are implemented. End-to-end authorization behavior against a real sudo installation remains unverified.
 
 
 ## 15. Initial installer coordinator and verified staging
@@ -268,3 +268,40 @@ sudo python3 installer/install.py --archive ./rbp-nas.tar.gz --confirm 'INSTALL 
 ```
 
 The command above is documentation only; no live host activation has been run by CI. The private LAN or Tailscale address must actually be assigned to the target host. The default `--listen-address 127.0.0.1` intentionally keeps the service inaccessible from other machines until the owner explicitly opts in.
+
+
+## 22. Same-release reruns and operator recovery
+
+The installer now supports safe no-op reruns for the exact same verified release. This is deliberately not an upgrade mechanism.
+
+- **Staging:** if the private staging directory already exists, the installer extracts the supplied archive into a separate temporary verification directory and compares every staged path, file byte, mode, and rendered candidate against the current plan. A match returns `staging-already-current`; a mismatch or partial staging tree is refused and left untouched.
+- **Core payload:** an existing installation is considered current only when its install manifest, selected service identity, expected directory modes, every installer-owned file hash/mode, and helper files match the exact requested release. A match returns `core-files-already-current`. Missing, changed, or mixed files fail closed. Extra user-created files are not deleted.
+- **Runtime:** a matching runtime manifest, account UID/GID, requirements hash/list, private state directory, environment paths, persistent secret format, Python interpreter, and `pip check` are verified. A match returns `runtime-already-current` without rotating secrets or touching registration/auth state. A different dependency set or partial runtime is refused.
+- **Configuration:** both inactive candidates must exist, match the exact rendered bytes and modes, and pass validators again. A match returns `configuration-already-current`; partial or modified candidates are refused.
+- **Activation:** an existing policy is accepted only if its owner, mode, exact bytes, environment bind setting, sudo grants, systemd enabled/active state, and health endpoint all verify. A healthy match returns `service-already-active-and-healthy` without reloading or restarting anything. Existing but unhealthy activation state is not automatically repaired.
+- A different package commit/version is **not** an upgrade. Existing installed files, secrets, user data, and upstream service configuration are never overwritten by these rerun checks.
+
+### Recovery CLI
+
+List transaction history without changing host state:
+
+```sh
+sudo python3 installer/recovery.py --list
+```
+
+The inventory shows transaction IDs, state, purpose, and affected target paths. To roll back one supported interrupted transaction, review that inventory and type the exact transaction-specific phrase:
+
+```sh
+sudo python3 installer/recovery.py --rollback TRANSACTION_ID --confirm 'ROLL BACK RBP-NAS TRANSACTION TRANSACTION_ID'
+```
+
+Replace both occurrences of `TRANSACTION_ID` with the selected 32-character ID. Recovery is root-only and accepts only current-schema journals whose durable target allowlist is within the fixed RBP-NAS installer paths. It prevalidates the journal and all backups before restoring any file, restores in reverse order, and removes only empty installer-created directories.
+
+Recovery is phase-aware:
+- A service-activation transaction must successfully run `systemctl disable --now rbp-nas.service` and `systemctl daemon-reload` before its files are rolled back. If service cleanup fails, no transaction files are restored and the journal remains retryable.
+- A runtime-provision transaction removes only the recorded default `/opt/rbp-nas/backend/.venv`, after checking its ownership, directory type, parents, and mount status; it then rolls back the environment and state-directory journal actions. Other paths are not recursively deleted.
+- Core-payload and inactive-configuration transactions use journaled file restoration and non-recursive removal of empty created directories.
+- Committed and already rolled-back transactions cannot be rolled back. Schema-2 legacy journals are listed but automatic recovery is disabled because they do not persist the target allowlist. Preserve these journals and seek manual review rather than guessing paths.
+- Transaction history and backups are retained; recovery does not delete the journal directory.
+
+All recovery commands and filesystem/service effects are mocked in CI. No Raspberry Pi recovery has been performed.

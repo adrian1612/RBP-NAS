@@ -280,6 +280,9 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
             if operation == "unmount":
                 if share_section(uuid) in managed_share_sections():
                     return jsonify({"error": "Disable this drive's network share before unmounting it."}), 409
+                # A disabled share can still have established Windows sessions.
+                # Close only this drive's UUID-derived share before normal unmount.
+                run_samba_helper("disconnect", uuid, registration.get("name", ""))
             run_storage_helper(operation, uuid, filesystem, registration.get("name", ""))
             return jsonify({
                 "status": "mounted" if operation == "mount" else "unmounted",

@@ -127,7 +127,7 @@ def stage_install(plan, archive_path, destination, *, confirmation):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Install RBP-NAS in separately confirmed phases; service activation remains disabled.")
+    parser = argparse.ArgumentParser(description="Install RBP-NAS in separately confirmed phases; service activation requires separate explicit confirmation.")
     parser.add_argument("--archive", required=True, help="Deployment .tar.gz archive.")
     parser.add_argument("--checksum", help="Detached .sha256 file; defaults to ARCHIVE.sha256.")
     parser.add_argument("--username", default="admin", help="Existing non-root Linux account (default: admin).")

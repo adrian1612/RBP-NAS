@@ -283,12 +283,48 @@ def test_unmount_is_refused_while_managed_share_is_enabled(tmp_path):
     assert calls == []
 
 
+
+def test_unmount_disconnects_only_its_managed_samba_share_before_unmount(tmp_path):
+    calls = []
+    current_drive = {**USB, "status": "mounted", "mountpoints": ["/mnt/rbp-nas/Spare USB"]}
+    samba_config = tmp_path / "smb.conf"
+    samba_config.write_text(
+        "[global]\\n[FamilyPhotos]\\n   path = /mnt/homelab-drive/photos\\n"
+        "[ExternalDrive]\\n   path = /mnt/homelab-drive\\n",
+        encoding="utf-8",
+    )
+    app = create_app(
+        drive_provider=lambda: [current_drive],
+        registry_path=tmp_path / "registry.json",
+        storage_runner=lambda *args: calls.append(("storage", *args)),
+        samba_runner=lambda *args: calls.append(("samba", *args)),
+        config={"TESTING": True, "NAS_ADMIN_PASSWORD": "test-password", "SECRET_KEY": "test-secret",
+                "NAS_SAMBA_CONFIG": str(samba_config)},
+    )
+    client = app.test_client()
+    csrf = client.get("/api/session").get_json()["csrfToken"]
+    csrf = client.post("/api/login", json={"password": "test-password"},
+                       headers={"X-CSRF-Token": csrf}).get_json()["csrfToken"]
+    assert client.post("/api/registrations", json={"uuid": "usb-uuid", "name": "Spare USB"},
+                       headers={"X-CSRF-Token": csrf}).status_code == 201
+
+    response = client.post("/api/storage/unmount", json={"uuid": "usb-uuid"},
+                           headers={"X-CSRF-Token": csrf})
+
+    assert response.status_code == 200
+    assert calls == [
+        ("samba", "disconnect", "usb-uuid", "Spare USB"),
+        ("storage", "unmount", "usb-uuid", "ntfs", "Spare USB"),
+    ]
+    assert "[FamilyPhotos]" in samba_config.read_text(encoding="utf-8")
+    assert "[ExternalDrive]" in samba_config.read_text(encoding="utf-8")
+
 def test_samba_helper_is_valid_python_and_uses_validation_and_reload():
     from pathlib import Path
     helper = Path(__file__).resolve().parents[1] / "helpers" / "rbp-nas-samba"
     source = helper.read_text(encoding="utf-8")
     compile(source, str(helper), "exec")
-    assert 'argv[0] not in {"add", "remove", "status"}' in source
+    assert 'argv[0] not in {"add", "remove", "status", "disconnect"}' in source
     assert '"testparm", "-s"' in source
     assert '"smbcontrol", "all", "reload-config"' in source
     assert "BEGIN RBP-NAS MANAGED SHARES" in source
@@ -373,13 +409,19 @@ def test_samba_helper_adds_and_removes_only_its_managed_block(tmp_path, monkeypa
     assert "preexec close = yes" in added
     assert "findmnt --noheadings --source /dev/disk/by-uuid/a1b2-c3d4" in added
 
+    with pytest.raises(module.Refusal, match="Disable this drive"):
+        module.main(["disconnect", "a1b2-c3d4", "Spare USB"])
+
     module.main(["remove", "a1b2-c3d4", "Spare USB"])
     removed = config.read_text(encoding="utf-8")
     assert "[FamilyPhotos]" in removed and "[ExternalDrive]" in removed
     assert module.BEGIN not in removed and module.END not in removed
     assert f"[{module.share_section('a1b2-c3d4')}]" not in removed
+    module.main(["disconnect", "a1b2-c3d4", "Spare USB"])
+    assert config.read_text(encoding="utf-8") == removed
+    assert ["smbcontrol", "smbd", "close-share", module.share_section("a1b2-c3d4")] in commands
     assert sum(command[0] == "testparm" for command in commands) == 2
-    assert sum(command[0] == "smbcontrol" for command in commands) == 2
+    assert sum(command[0] == "smbcontrol" for command in commands) == 3
 
 
 

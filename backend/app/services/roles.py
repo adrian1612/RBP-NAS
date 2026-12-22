@@ -1,8 +1,8 @@
-"""Metadata-only logical storage roles.
+"""Logical storage role metadata and read-only backing-mount verification.
 
 A role is stable service intent; a filesystem UUID is the replaceable physical
-identity. This module does not create mountpoints, mount filesystems, or change
-any service configuration.
+identity. Verification never creates mountpoints, mounts filesystems, or changes
+service configuration. Stable role-path activation remains a separate milestone.
 """
 import fcntl
 import json
@@ -10,7 +10,6 @@ import os
 import re
 import stat
 import tempfile
-import os
 from pathlib import Path
 from datetime import datetime, timezone
 from .registry import validate_friendly_name

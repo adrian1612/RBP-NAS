@@ -110,3 +110,19 @@ def test_existing_staging_destination_is_never_overwritten(tmp_path):
             {"mode": "verified-staging-only"}, tmp_path / "unused",
             destination, confirmation=install_module.CONFIRMATION_PHRASE,
         )
+
+
+def test_failed_archive_extraction_cleans_private_staging_tree(tmp_path, monkeypatch):
+    archive_path, checksum = make_archive(tmp_path)
+    monkeypatch.setattr(install_module.identity, "resolve_service_identity", good_identity)
+    plan = install_module.build_install_plan(
+        archive_path, checksum, preflight_report={"can_install": True},
+    )
+    archive_path.write_bytes(archive_path.read_bytes() + b"tampered")
+    destination = tmp_path / "failed-stage"
+    with pytest.raises(install_module.archive.ArchiveError, match="SHA-256"):
+        install_module.stage_install(
+            plan, archive_path, destination,
+            confirmation=install_module.CONFIRMATION_PHRASE,
+        )
+    assert not destination.exists()

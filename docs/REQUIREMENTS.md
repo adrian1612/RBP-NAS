@@ -100,7 +100,7 @@ Formatting, partitioning, filesystem repair, RAID, LVM, ZFS, encryption manageme
 - State-changing endpoints reject missing or invalid CSRF tokens.
 - No default password or repository-stored secrets.
 - Existing data, services, and Samba configuration remain untouched.
-- Initial version cannot mount, format, partition, repair, or change system configuration.
+- Mount and unmount are available only through the separately installed restricted helper; no formatting, partitioning, filesystem repair, fstab edits, or Samba changes are exposed.
 - Backend and frontend tests pass in GitHub Actions.
 
 ## 9. Delivery phases

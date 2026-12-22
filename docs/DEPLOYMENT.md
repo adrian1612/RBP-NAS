@@ -71,7 +71,7 @@ The Samba helper manages only a marked RBP-NAS block at the end of /etc/samba/sm
 - Uses a generated section identifier rather than user-provided text.
 - Adds a Samba pre-exec check that verifies the expected UUID is still mounted at the share path before a client connects; connections are refused if the check fails.
 - Builds a temporary candidate and validates it with testparm.
-- Creates /etc/samba/smb.conf.rbp-nas.bak on the first successful change.
+- Creates /etc/samba/smb.conf.rbp-nas.bak before the first configuration replacement.
 - Atomically replaces the configuration and asks Samba to reload it; if reload fails, it restores the prior content.
 
 Install and review the helper manually on the Pi:

@@ -79,18 +79,18 @@ def _requirements(path):
 
 
 def provision_runtime(service_identity, *, app_dir="/opt/rbp-nas",
-                      config_dir="/etc/rbp-nas",
-                      state_dir="/var/lib/rbp-nas",
+                      config_dir="/etc/rbp-nas", state_dir="/var/lib/rbp-nas",
                       backup_root="/var/lib/rbp-nas-installer-backups"):
-    """Build backend/.venv as the service account; refuse to replace an existing runtime."""
+    """Build backend/.venv as the service account; refuse to replace existing state."""
     identity.validate_identity(service_identity)
     app = Path(identity.validate_app_dir(str(app_dir)))
     backend = app / "backend"
     config = Path(config_dir)
-    backup_root = Path(backup_root)
     state_dir = Path(state_dir)
+    backup_root = Path(backup_root)
     final = backend / ".venv"
     manifest_path = config / "runtime-manifest.json"
+    environment_path = config / "rbp-nas.env"
 
     for path in (backend, config):
         try:
@@ -101,20 +101,18 @@ def provision_runtime(service_identity, *, app_dir="/opt/rbp-nas",
             raise RuntimeProvisionError(f"Runtime path is not a real directory: {path}")
         if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) & 0o022:
             raise RuntimeProvisionError(f"Runtime directory ownership or permissions are unsafe: {path}")
-    environment_path = config / "rbp-nas.env"
+
     state_parent = state_dir.parent
     try:
-        state_parent_info = state_parent.lstat()
+        parent_info = state_parent.lstat()
     except OSError as exc:
         raise RuntimeProvisionError("Persistent application state parent is unavailable.") from exc
-    if (not stat.S_ISDIR(state_parent_info.st_mode) or stat.S_ISLNK(state_parent_info.st_mode)
-            or state_parent_info.st_uid != os.geteuid()
-            or stat.S_IMODE(state_parent_info.st_mode) & 0o022):
+    if (not stat.S_ISDIR(parent_info.st_mode) or stat.S_ISLNK(parent_info.st_mode)
+            or parent_info.st_uid != os.geteuid() or stat.S_IMODE(parent_info.st_mode) & 0o022):
         raise RuntimeProvisionError("Persistent application state parent ownership or permissions are unsafe.")
     if state_dir.exists() or state_dir.is_symlink():
         raise RuntimeProvisionError("Persistent application state directory already exists; refusing to adopt or modify it.")
-    if (final.exists() or final.is_symlink() or manifest_path.exists() or manifest_path.is_symlink()
-            or environment_path.exists() or environment_path.is_symlink()):
+    if any(path.exists() or path.is_symlink() for path in (final, manifest_path, environment_path)):
         raise RuntimeProvisionError("A runtime, environment file, or runtime manifest already exists; refusing to overwrite it.")
 
     requirements_path = backend / "requirements.txt"
@@ -152,6 +150,7 @@ def provision_runtime(service_identity, *, app_dir="/opt/rbp-nas",
         ]).stdout.strip()
         if not re.fullmatch(r"\d+\.\d+\.\d+", version):
             raise RuntimeProvisionError("Virtual environment reported an invalid Python version.")
+
         os.rename(staging, final)
         runtime_manifest = {
             "product": "RBP-NAS",
@@ -164,14 +163,25 @@ def provision_runtime(service_identity, *, app_dir="/opt/rbp-nas",
             "requirements_sha256": hashlib.sha256(requirements_bytes).hexdigest(),
             "requirements": package_lines,
         }
-        encoded = (json.dumps(runtime_manifest, indent=2, sort_keys=True) + "\n").encode()
-        environment_content = (\n            f"NAS_SECRET_KEY={secrets.token_hex(32)}\\n"\n            "NAS_COOKIE_SECURE=false\\n"\n        ).encode("ascii")\n        with FileTransaction(backup_root, allowed_roots=(config,)) as transaction:\n            transaction.replace_file(\n                environment_path, environment_content, mode=0o640,\n                uid=os.geteuid(), gid=service_identity.gid,\n            )\n            transaction.replace_file(manifest_path, encoded, mode=0o600)\n            backup = transaction.commit()
+        encoded = (json.dumps(runtime_manifest, indent=2, sort_keys=True) + "\n").encode("utf-8")
+        environment_content = (
+            f"NAS_SECRET_KEY={secrets.token_hex(32)}\n"
+            "NAS_COOKIE_SECURE=false\n"
+            f"NAS_REGISTRY_PATH={state_dir / 'registrations.json'}\n"
+        ).encode("ascii")
+        with FileTransaction(backup_root, allowed_roots=(config, state_parent)) as transaction:
+            transaction.create_directory(
+                state_dir, mode=0o750, uid=service_identity.uid, gid=service_identity.gid,
+            )
+            transaction.replace_file(
+                environment_path, environment_content, mode=0o640,
+                uid=os.geteuid(), gid=service_identity.gid,
+            )
+            transaction.replace_file(manifest_path, encoded, mode=0o600)
+            backup = transaction.commit()
     except Exception as exc:
-        # Remove only the private staging directory created by this invocation.
         if staging.exists() and staging.parent == backend and staging.name.startswith(".venv.staging-"):
             shutil.rmtree(staging)
-        # If manifest creation failed after the atomic rename, remove this newly
-        # created venv only when no manifest was committed and it remains ours.
         if final.exists() and not manifest_path.exists():
             shutil.rmtree(final)
         if isinstance(exc, RuntimeProvisionError):

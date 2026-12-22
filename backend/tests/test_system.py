@@ -51,3 +51,42 @@ def test_collect_metrics_degrades_when_all_sensors_unavailable(monkeypatch):
     assert result["status"] == "degraded"
     assert result["cpu_percent"] is None
     assert result["warnings"] == []
+
+
+def test_temperature_prefers_cpu_thermal_zone(monkeypatch):
+    from io import StringIO
+
+    paths = [
+        "/sys/class/thermal/thermal_zone0/temp",
+        "/sys/class/thermal/thermal_zone1/temp",
+    ]
+    monkeypatch.setattr(system.glob, "glob", lambda _: paths)
+
+    def fake_open(path, *args, **kwargs):
+        values = {
+            "/sys/class/thermal/thermal_zone0/type": "soc",
+            "/sys/class/thermal/thermal_zone0/temp": "44000",
+            "/sys/class/thermal/thermal_zone1/type": "cpu-thermal",
+            "/sys/class/thermal/thermal_zone1/temp": "52000",
+        }
+        return StringIO(values[path])
+
+    monkeypatch.setattr("builtins.open", fake_open)
+    assert system._temperature() == 52.0
+
+
+def test_temperature_falls_back_to_available_sensor(monkeypatch):
+    from io import StringIO
+
+    path = "/sys/class/thermal/thermal_zone0/temp"
+    monkeypatch.setattr(system.glob, "glob", lambda _: [path])
+
+    def fake_open(target, *args, **kwargs):
+        values = {
+            "/sys/class/thermal/thermal_zone0/type": "soc",
+            path: "44000",
+        }
+        return StringIO(values[target])
+
+    monkeypatch.setattr("builtins.open", fake_open)
+    assert system._temperature() == 44.0

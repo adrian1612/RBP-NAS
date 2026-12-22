@@ -10,7 +10,7 @@ from app.services.drives import DriveDiscoveryError, discover_drives, parse_lsbl
 SAMPLE = {"blockdevices": [{
     "name": "sdb", "tran": "usb", "rm": True, "model": "Ultra", "serial": "device-1",
     "children": [
-        {"name": "sdb1", "path": "/dev/sdb1", "size": 123456, "type": "part", "fstype": "ntfs", "label": "TEST DRIVE", "uuid": "test-uuid", "mountpoints": [None], "ro": False},
+        {"name": "sdb1", "path": "/dev/sdb1", "maj:min": "8:17", "size": 123456, "type": "part", "fstype": "ntfs", "label": "TEST DRIVE", "uuid": "test-uuid", "mountpoints": [None], "ro": False},
         {"name": "sdb2", "path": "/dev/sdb2", "size": 100, "type": "part", "fstype": None, "label": None, "uuid": None, "mountpoints": ["/boot/firmware"], "ro": True},
         {"name": "sdb3", "type": "crypt", "children": []},
     ],
@@ -21,6 +21,7 @@ def test_parse_returns_partition_metadata():
     drives = parse_lsblk(json.dumps(SAMPLE))
     assert len(drives) == 2
     assert drives[0]["uuid"] == "test-uuid"
+    assert drives[0]["major_minor"] == "8:17"
     assert drives[0]["status"] == "unmounted"
     assert drives[0]["removable"] is True
     assert drives[0]["model"] == "Ultra"
@@ -89,6 +90,7 @@ def test_discovery_uses_restricted_host_inventory_helper(mock_run):
     args, kwargs = mock_run.call_args
     assert args[0] == ["sudo", "-n", "/usr/local/libexec/rbp-nas-storage", "inventory"]
     assert kwargs["timeout"] == 10
+    assert "MAJ:MIN" in args[0][-1]
     assert "shell" not in kwargs
 
 

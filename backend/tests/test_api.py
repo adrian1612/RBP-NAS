@@ -295,15 +295,17 @@ def test_samba_helper_is_valid_python_and_uses_validation_and_reload():
 
 
 def test_samba_helper_adds_and_removes_only_its_managed_block(tmp_path, monkeypatch, capsys):
+    import importlib.machinery
     import importlib.util
     import json
     from pathlib import Path
     from types import SimpleNamespace
 
     helper = Path(__file__).resolve().parents[1] / "helpers" / "rbp-nas-samba"
-    spec = importlib.util.spec_from_file_location("rbp_nas_samba_helper", helper)
+    loader = importlib.machinery.SourceFileLoader("rbp_nas_samba_helper", str(helper))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    loader.exec_module(module)
 
     mount_root = tmp_path / "rbp-nas"
     target = mount_root / "Spare USB"

@@ -77,7 +77,7 @@ def build_install_plan(archive_path, checksum_path=None, *, username="admin",
             {"path": "/usr/local/libexec/rbp-nas-storage", "purpose": "storage helper"},
             {"path": "/usr/local/libexec/rbp-nas-samba", "purpose": "Samba helper"},
         ],
-        "activation": "not implemented; no daemon reload, sudoers activation, enable, or start",
+        "activation": "separately confirmed; no activation occurs during planning or candidate installation",
         "_candidates": {
             "systemd": rendered_unit,
             "identity": identity_json,

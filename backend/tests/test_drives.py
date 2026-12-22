@@ -90,7 +90,6 @@ def test_discovery_uses_restricted_host_inventory_helper(mock_run):
     args, kwargs = mock_run.call_args
     assert args[0] == ["sudo", "-n", "/usr/local/libexec/rbp-nas-storage", "inventory"]
     assert kwargs["timeout"] == 10
-    assert "MAJ:MIN" in args[0][-1]
     assert "shell" not in kwargs
 
 

@@ -56,30 +56,30 @@ def _memory():
 
 
 def _temperature():
-    # Prefer a thermal zone explicitly named for the CPU; fall back safely.
-    paths = glob.glob("/sys/class/thermal/thermal_zone*/temp")
-    paths.sort(key=lambda path: (0 if "cpu" in os.path.basename(os.path.dirname(path)).lower() else 1, path))
-    for path in paths:
+    # Prefer a thermal zone explicitly named for the CPU; fall back to any sensor.
+    candidates = []
+    for path in glob.glob("/sys/class/thermal/thermal_zone*/temp"):
+        zone_type = os.path.join(os.path.dirname(path), "type")
         try:
-            zone_type = os.path.join(os.path.dirname(path), "type")
-            try:
-                with open(zone_type, "r", encoding="ascii") as handle:
-                    is_cpu = "cpu" in handle.read().strip().lower()
-            except OSError:
-                is_cpu = False
+            with open(zone_type, "r", encoding="ascii") as handle:
+                is_cpu = "cpu" in handle.read().strip().lower()
+        except OSError:
+            is_cpu = False
+        candidates.append((not is_cpu, path))
+    fallback = None
+    for _, path in sorted(candidates):
+        try:
             with open(path, "r", encoding="ascii") as handle:
                 raw = int(handle.read().strip())
             value = raw / 1000 if raw >= 1000 else float(raw)
             if -20 <= value <= 150:
-                # CPU-labelled zones take precedence even if their path sorts later.
-                if is_cpu:
+                if not _:
                     return round(value, 1)
-                fallback = round(value, 1)
-                if len(paths) == 1:
-                    return fallback
+                if fallback is None:
+                    fallback = round(value, 1)
         except (OSError, ValueError):
             continue
-    return None
+    return fallback
 
 
 def _uptime():

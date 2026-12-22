@@ -62,7 +62,7 @@
 - Require browser confirmation and authenticated CSRF-protected API requests.
 - Invoke one fixed root-owned helper through a narrow sudo rule; never run the web process as root.
 - Helper re-checks UUID, filesystem, removable/read-only status, and expected mount location before acting.
-- Managed paths are restricted to /mnt/rbp-nas/<registered-name>; normal unmount only, never force or lazy unmount.
+- Managed paths are restricted to /mnt/rbp-nas/<registered-name>; normal unmount only, never force or lazy unmount. If a FUSE daemon has exited and the mountpoint returns ENOTCONN, unmount validation must avoid stat/lstat of the stale child mountpoint while still verifying the UUID, findmnt source, and exact managed target before a normal unmount. Samba disable/status/scoped disconnect must not require traversing the mounted drive; enabling a share must fail closed with a clear stale-mount message.
 - Supported filesystems: NTFS, exFAT, FAT (vfat), and ext4.
 - Mount operations do not change Samba. Before unmount, require the managed share to be disabled, then close only that drive's UUID-derived SMB share sessions; leave all other Samba shares and sessions untouched. No fstab edits, formatting, partitioning, or filesystem repair.
 - Explicit user action and confirmation required.
@@ -148,3 +148,6 @@ Formatting, partitioning, filesystem repair, RAID, LVM, ZFS, encryption manageme
 ## Storage helper diagnostics
 
 - Privileged storage helper failures must preserve and report the underlying command's stderr/stdout (with bounded output) or a clear timeout message. Never replace an actionable unmount failure such as a busy mount with a generic error; do not use force or lazy unmount as an automatic workaround.
+
+
+- Regression coverage must simulate `errno.ENOTCONN` from stale FUSE mountpoint metadata access. Recovery must use a normal, UUID-verified unmount and explicit remount; never force/lazy-unmount or modify filesystem contents.

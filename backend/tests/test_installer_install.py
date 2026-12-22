@@ -127,6 +127,8 @@ def test_identical_archive_staging_rerun_is_a_verified_no_op(tmp_path, monkeypat
     )
     assert first["state"] == "staged-not-installed"
     assert second["state"] == "staging-already-current"
+    assert second["package"]["staging_directory"] == str(destination / "package")
+    assert (Path(second["package"]["staging_directory"]) / "rbp-nas/backend/run.py").is_file()
     assert second["host_modified"] is False
 
 

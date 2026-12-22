@@ -303,6 +303,13 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
             registration = next((item for item in registry.list() if item.get("uuid") == uuid), None)
             if registration is None:
                 return jsonify({"error": "Register this drive before assigning a logical storage role."}), 404
+            drive = next((item for item in provider() if item.get("uuid") == uuid), None)
+            if drive is None:
+                return jsonify({"error": "The registered drive is not currently connected. Connect it before assigning a role."}), 409
+            if (drive.get("status") == "protected" or not drive.get("removable")
+                    or drive.get("read_only") or drive.get("filesystem") != registration.get("filesystem")
+                    or drive.get("filesystem") not in allowed_filesystems):
+                return jsonify({"error": "The connected drive no longer matches the registered, supported storage identity."}), 409
             role = role_registry.create(
                 role_id=payload.get("role_id"),
                 name=payload.get("name"),

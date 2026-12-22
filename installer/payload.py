@@ -181,7 +181,7 @@ def install_core_payload(package_root, service_identity, *, confirmation,
             transaction.replace_file(install_manifest_target, install_manifest_content, mode=0o600)
             backup = transaction.commit()
     except (OSError, TransactionError) as exc:
-        raise PayloadInstallError("Core payload transaction failed and rollback was attempted.") from exc
+        raise PayloadInstallError(f"Core payload transaction failed ({exc}); rollback was attempted.") from exc
 
     return {
         "state": "core-files-installed-awaiting-runtime",

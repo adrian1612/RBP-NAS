@@ -16,7 +16,11 @@ PROTECTED_MOUNTPOINTS = ("/", "/boot", "/efi", "/mnt/homelab-drive")
 def _is_protected_mountpoint(mountpoint):
     """Match a protected path and any directory mounted beneath it."""
     for protected in PROTECTED_MOUNTPOINTS:
-        if mountpoint == protected or mountpoint.startswith(protected.rstrip("/") + "/"):
+        if protected == "/":
+            if mountpoint == "/":
+                return True
+            continue
+        if mountpoint == protected or mountpoint.startswith(protected + "/"):
             return True
     return False
 

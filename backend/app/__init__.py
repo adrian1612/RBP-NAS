@@ -10,6 +10,7 @@ from flask import Flask, abort, jsonify, request, send_from_directory, session
 from pathlib import Path
 from werkzeug.utils import safe_join
 from .services.drives import DriveDiscoveryError, discover_drives
+from .services.system import collect_system_metrics
 from .services.registry import (
     DriveRegistry,
     RegistrationConflict,
@@ -111,6 +112,11 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
     @app.get("/api/health")
     def health():
         return jsonify({"status": "ok", "service": "rbp-nas-api"})
+
+    @app.get("/api/system")
+    @login_required
+    def system_metrics():
+        return jsonify(collect_system_metrics())
 
     @app.get("/api/session")
     def session_status():

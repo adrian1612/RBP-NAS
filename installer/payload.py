@@ -11,8 +11,12 @@ import re
 import stat
 from pathlib import Path
 
-from . import identity
-from .transaction import FileTransaction, TransactionError
+if __package__ in {None, ""}:
+    import identity
+    from transaction import FileTransaction, TransactionError
+else:
+    from . import identity
+    from .transaction import FileTransaction, TransactionError
 
 
 HELPER_NAMES = ("rbp-nas-storage", "rbp-nas-samba")

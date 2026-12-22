@@ -65,20 +65,19 @@ def test_invalid_lsblk_payload_is_rejected(payload):
 
 
 @patch("app.services.drives.subprocess.run")
-def test_discovery_uses_read_only_lsblk(mock_run):
+def test_discovery_uses_restricted_host_inventory_helper(mock_run):
     mock_run.return_value = Mock(stdout=json.dumps(SAMPLE))
     assert len(discover_drives()) == 2
     args, kwargs = mock_run.call_args
-    assert args[0][0] == "lsblk"
-    assert "--json" in args[0]
-    assert kwargs["timeout"] == 5
+    assert args[0] == ["sudo", "-n", "/usr/local/libexec/rbp-nas-storage", "inventory"]
+    assert kwargs["timeout"] == 10
     assert "shell" not in kwargs
 
 
 @pytest.mark.parametrize("failure", [
-    OSError("missing lsblk"),
-    subprocess.CalledProcessError(1, ["lsblk"]),
-    subprocess.TimeoutExpired(["lsblk"], 5),
+    OSError("missing storage helper"),
+    subprocess.CalledProcessError(1, ["sudo", "-n", "/usr/local/libexec/rbp-nas-storage", "inventory"]),
+    subprocess.TimeoutExpired(["sudo", "-n", "/usr/local/libexec/rbp-nas-storage", "inventory"], 10),
 ])
 def test_discovery_wraps_command_errors(failure):
     with patch("app.services.drives.subprocess.run", side_effect=failure):

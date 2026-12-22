@@ -18,6 +18,24 @@ describe("NAS dashboard",()=>{
   expect(screen.getByLabelText("Password")).toBeInTheDocument();
  });
  it("shows discovered drive details with the correct capacity unit",async()=>{mockLoad();render(<App/>);expect(await screen.findByText("Test USB")).toBeInTheDocument();expect(screen.getByText("ntfs")).toBeInTheDocument();expect(screen.getByText("953.7 MB")).toBeInTheDocument();});
+ it("shows live server health and resource metrics",async()=>{
+  const metrics={status:"healthy",cpu_percent:18.5,temperature_c:48.2,
+   memory:{total_bytes:1000000000,used_bytes:500000000,used_percent:50},
+   root_disk:{total_bytes:20000000000,used_bytes:10000000000,used_percent:50},
+   uptime_seconds:90000,load_average:[0.25,0.2,0.1],warnings:[]};
+  const f=vi.fn()
+   .mockResolvedValueOnce(authenticatedSession)
+   .mockResolvedValueOnce({ok:true,json:async()=>({drives:[usb]})})
+   .mockResolvedValueOnce({ok:true,json:async()=>({registrations:[]})})
+   .mockResolvedValueOnce({ok:true,json:async()=>metrics});
+  vi.stubGlobal("fetch",f);
+  render(<App/>);
+  expect(await screen.findByRole("region",{name:"Server health"})).toBeInTheDocument();
+  expect(await screen.findByText("Healthy")).toBeInTheDocument();
+  expect(screen.getByText("18.5%")).toBeInTheDocument();
+  expect(screen.getByText("48.2°C")).toBeInTheDocument();
+  expect(screen.getByText("50%")).toBeInTheDocument();
+ });
  it("protects the existing data volume",async()=>{mockLoad([{...usb,label:"SG Jaspio Family",status:"protected"}]);render(<App/>);expect(await screen.findByText("SG Jaspio Family")).toBeInTheDocument();expect(screen.getByText("Protected volume")).toBeInTheDocument();expect(screen.queryByRole("button",{name:/register drive/i})).not.toBeInTheDocument();});
  it("shows empty state",async()=>{mockLoad([]);render(<App/>);expect(await screen.findByText("No partitions found")).toBeInTheDocument();});
  it("shows API error",async()=>{

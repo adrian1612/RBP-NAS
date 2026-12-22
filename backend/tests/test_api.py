@@ -292,3 +292,63 @@ def test_samba_helper_is_valid_python_and_uses_validation_and_reload():
     assert "BEGIN RBP-NAS MANAGED SHARES" in source
     assert "END RBP-NAS MANAGED SHARES" in source
     assert '"mkfs"' not in source
+
+
+def test_samba_helper_adds_and_removes_only_its_managed_block(tmp_path, monkeypatch, capsys):
+    import importlib.util
+    import json
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    helper = Path(__file__).resolve().parents[1] / "helpers" / "rbp-nas-samba"
+    spec = importlib.util.spec_from_file_location("rbp_nas_samba_helper", helper)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    mount_root = tmp_path / "rbp-nas"
+    target = mount_root / "Spare USB"
+    target.mkdir(parents=True)
+    config = tmp_path / "smb.conf"
+    original = (
+        "[global]\n   workgroup = WORKGROUP\n\n"
+        "[FamilyPhotos]\n   path = /mnt/homelab-drive/Homelab/sync/family-photos\n\n"
+        "[ExternalDrive]\n   path = /mnt/homelab-drive\n"
+    )
+    config.write_text(original, encoding="utf-8")
+    backup = tmp_path / "smb.conf.rbp-nas.bak"
+    monkeypatch.setattr(module, "CONFIG", config)
+    monkeypatch.setattr(module, "BACKUP", backup)
+    monkeypatch.setattr(module, "MOUNT_ROOT", mount_root)
+    monkeypatch.setattr(module.os, "geteuid", lambda: 0)
+    commands = []
+
+    def fake_run(command, timeout=20):
+        commands.append(command)
+        if command[0] == "lsblk":
+            return SimpleNamespace(stdout=json.dumps({"blockdevices": [
+                {"rm": True, "children": [{"type": "part", "uuid": "usb-uuid", "fstype": "ntfs", "ro": False}]}
+            ]}))
+        if command[0] == "readlink":
+            return SimpleNamespace(stdout="/dev/sdb1\n")
+        if command[0] == "findmnt" and "SOURCE" in command:
+            return SimpleNamespace(stdout="/dev/sdb1\n")
+        if command[0] == "findmnt":
+            return SimpleNamespace(stdout=str(target) + "\n")
+        return SimpleNamespace(stdout="")
+
+    monkeypatch.setattr(module, "run", fake_run)
+    module.main(["add", "usb-uuid", "Spare USB"])
+    added = config.read_text(encoding="utf-8")
+    assert backup.read_text(encoding="utf-8") == original
+    assert "[FamilyPhotos]" in added and "[ExternalDrive]" in added
+    assert module.BEGIN in added and module.END in added
+    assert f"[{module.share_section('usb-uuid')}]" in added
+    assert str(target) in added
+
+    module.main(["remove", "usb-uuid", "Spare USB"])
+    removed = config.read_text(encoding="utf-8")
+    assert "[FamilyPhotos]" in removed and "[ExternalDrive]" in removed
+    assert module.BEGIN not in removed and module.END not in removed
+    assert f"[{module.share_section('usb-uuid')}]" not in removed
+    assert sum(command[0] == "testparm" for command in commands) == 2
+    assert sum(command[0] == "smbcontrol" for command in commands) == 2

@@ -198,3 +198,12 @@ def test_mount_refuses_ineligible_drive(tmp_path):
     response = client.post("/api/storage/mount", json={"uuid":"usb-uuid"}, headers={"X-CSRF-Token":csrf})
     assert response.status_code == 403
     assert calls == []
+
+def test_restricted_storage_helper_is_valid_python():
+    from pathlib import Path
+    helper = Path(__file__).resolve().parents[1] / "helpers" / "rbp-nas-storage"
+    source = helper.read_text(encoding="utf-8")
+    compile(source, str(helper), "exec")
+    assert '["mount", "unmount"]' in source
+    assert '"umount", "--"' in source
+    assert '"mkfs"' not in source

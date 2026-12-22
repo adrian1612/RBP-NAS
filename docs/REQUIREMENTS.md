@@ -48,6 +48,7 @@
 - Default to loopback binding; allow explicit trusted-LAN binding through configuration.
 - Store the persistent session secret and registration registry outside the repository.
 - Run as an unprivileged service account.
+- The systemd address-family sandbox must allow `AF_NETLINK`; Samba uses it to discover host interfaces during configuration validation and reload. Privileged helpers inherit this restriction.
 
 ### Drive registration — metadata only
 - Allow registration only for connected, removable, writable, unmounted partitions with a UUID and a supported filesystem (NTFS, exFAT, vfat, or ext4).

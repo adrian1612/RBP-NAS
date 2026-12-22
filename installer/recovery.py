@@ -61,6 +61,20 @@ def list_recovery_actions(*, backup_root=DEFAULT_BACKUP_ROOT, effective_uid=None
     }
 
 
+def _contains_nested_mount(root):
+    def raise_walk_error(error):
+        raise error
+    for current, dirnames, _filenames in os.walk(root, topdown=True, followlinks=False, onerror=raise_walk_error):
+        for name in list(dirnames):
+            child = Path(current) / name
+            if child.is_symlink():
+                dirnames.remove(name)
+                continue
+            if os.path.ismount(child):
+                return True
+    return False
+
+
 def rollback_transaction(transaction_id, *, confirmation, backup_root=DEFAULT_BACKUP_ROOT,
                          effective_uid=None, runner=subprocess.run):
     if (os.geteuid() if effective_uid is None else effective_uid) != 0:
@@ -122,6 +136,7 @@ def rollback_transaction(transaction_id, *, confirmation, backup_root=DEFAULT_BA
                 venv_info = None
             except OSError as exc:
                 raise RecoveryError("Unable to inspect interrupted virtual environment.") from exc
+            venv_removed = False
             if venv_info is not None:
                 if (not stat.S_ISDIR(venv_info.st_mode) or stat.S_ISLNK(venv_info.st_mode)
                         or venv_info.st_uid != metadata["service_uid"]
@@ -129,7 +144,13 @@ def rollback_transaction(transaction_id, *, confirmation, backup_root=DEFAULT_BA
                         or os.path.ismount(venv_path)):
                     raise RecoveryError("Interrupted virtual environment ownership or mount state is unsafe; refusing cleanup.")
                 try:
+                    if _contains_nested_mount(venv_path):
+                        raise RecoveryError("A nested mount exists inside the virtual environment; refusing recursive cleanup.")
+                except OSError as exc:
+                    raise RecoveryError("Unable to inspect virtual environment mount points; refusing cleanup.") from exc
+                try:
                     shutil.rmtree(venv_path)
+                    venv_removed = True
                     fd = os.open(venv_path.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
                     try:
                         os.fsync(fd)
@@ -144,7 +165,8 @@ def rollback_transaction(transaction_id, *, confirmation, backup_root=DEFAULT_BA
         raise RecoveryError(str(exc)) from exc
     return {
         **result,
-        "host_modified": result["restored"] > 0,
+        "host_modified": result["restored"] > 0 or bool(locals().get("venv_removed", False)),
+        "runtime_directory_removed": bool(locals().get("venv_removed", False)),
         "note": "Rollback restores installer-owned files and removes only empty installer-created directories. User content is never recursively deleted.",
     }
 

@@ -43,7 +43,7 @@
 - Reject protected, mounted, non-removable, unrecognized, duplicate, or unsafe entries.
 - Registration does not mount, format, partition, edit fstab, or change Samba.
 
-### Mount / unmount\n- Show explicit Mount or Unmount controls only for registered removable drives.\n- Require browser confirmation and authenticated CSRF-protected API requests.\n- Invoke one fixed root-owned helper through a narrow sudo rule; never run the web process as root.\n- Helper re-checks UUID, filesystem, removable/read-only status, and expected mount location before acting.\n- Managed paths are restricted to /mnt/rbp-nas/<registered-name>; normal unmount only, never force or lazy unmount.\n- Supported filesystems: NTFS, exFAT, FAT (vfat), and ext4.\n- No fstab edits, formatting, partitioning, filesystem repair, or Samba changes.
+### Mount / unmount\n- Show explicit Mount or Unmount controls only for registered removable drives.\n- Require browser confirmation and authenticated CSRF-protected API requests.\n- Invoke one fixed root-owned helper through a narrow sudo rule; never run the web process as root.\n- Helper re-checks UUID, filesystem, removable/read-only status, and expected mount location before acting.\n- Managed paths are restricted to /mnt/rbp-nas/<registered-name>; normal unmount only, never force or lazy unmount.\n- Supported filesystems: NTFS, exFAT, FAT (vfat), and ext4.\n- Mount/unmount operations do not change Samba; share management is a separate explicit action. No fstab edits, formatting, partitioning, or filesystem repair.
 - Explicit user action and confirmation required.
 - Refuse system/boot partitions and protected or busy volumes.
 - Use stable UUID-based configuration; never force-unmount by default.
@@ -57,6 +57,7 @@
 - Preserve all existing Samba sections, including FamilyPhotos and ExternalDrive.
 - Validate a temporary candidate with testparm before replacing smb.conf; back up the original configuration and roll back if reload fails.
 - Reload Samba configuration only after validation; never restart the service for a share change.
+- Add a pre-exec UUID/mountpoint check so new SMB connections are refused if the drive is no longer mounted at the expected path.
 - Require a share to be disabled before unmounting its drive.
 
 ### Disconnect / reconnect (planned)

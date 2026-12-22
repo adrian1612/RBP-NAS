@@ -145,3 +145,19 @@ The eventual coordinator must write candidates through the transaction layer, va
 `installer/sudoers.py` renders a deterministic drop-in for the selected existing non-root service account. It grants passwordless root execution only to the root-owned storage and Samba helper paths and only their documented operation names. It does not grant shell access, arbitrary systemctl, package-manager, or general root commands. The helpers remain responsible for validating every argument and rechecking host state; sudoers argument wildcards do not replace helper-side validation.
 
 The generated drop-in must be written transactionally with root ownership and restrictive permissions, then passed to `validate_sudoers_candidate()` before any helper invocation is enabled. Policy generation and syntax validation are implemented; installation, activation, and end-to-end authorization tests against a real sudo installation are not yet implemented.
+
+
+## 15. Initial installer coordinator — verified staging only
+
+`installer/install.py` now coordinates the read-only preflight, existing-account resolution, application-path validation, package checksum/manifest verification, and rendering of the service-unit, trusted identity, and restricted sudoers candidates. It emits an explicit plan listing every intended host path. The default account remains `admin`; another existing non-root account can be selected.
+
+The coordinator requires the exact owner phrase `INSTALL RBP-NAS` before extracting the verified archive and writing candidate files into a new staging directory. This is staging consent only—not consent to install or activate services. Staging is isolated from live host paths and reports `host_modified: false`.
+
+**Deliberate boundary:** the coordinator does not yet copy application files into `/opt`, create `/etc` directories, start a file transaction, run live-path systemd/visudo validators, install packages, reload systemd, activate sudoers, enable/start the service, or perform health checks. Candidate validators currently enforce live configuration-directory ownership/path requirements, so they must be integrated only after a separately reviewed transaction creates candidates at their final paths. Do not interpret a successful staging run as an installed system. Package installation and all service activation remain disabled pending failure-injection/recovery tests and explicit owner approval.
+
+Usage (from a source checkout with a built frontend archive):
+
+    python3 installer/install.py --archive ./rbp-nas.tar.gz --username admin
+    python3 installer/install.py --archive ./rbp-nas.tar.gz --username admin --stage-dir /var/tmp/rbp-nas-staging/review --confirm 'INSTALL RBP-NAS'
+
+The first command prints a read-only plan. The second creates only the isolated staging tree and candidate files.

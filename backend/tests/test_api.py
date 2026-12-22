@@ -396,7 +396,7 @@ def test_system_metrics_returns_read_only_host_status(client, monkeypatch):
         "status": "healthy", "cpu_percent": 12.5, "temperature_c": 48.2,
         "memory": {"total_bytes": 1000, "used_bytes": 500, "used_percent": 50.0},
         "root_disk": {"total_bytes": 2000, "used_bytes": 1000, "used_percent": 50.0},
-        "uptime_seconds": 12345, "load_average": [0.1, 0.2, 0.3], "warnings": [],
+        "uptime_seconds": 12345, "load_average": [0.1, 0.2, 0.3], "power": {"available": False}, "warnings": [],
     }
     monkeypatch.setattr(app_module, "collect_system_metrics", lambda: metrics)
     response = browser.get("/api/system")

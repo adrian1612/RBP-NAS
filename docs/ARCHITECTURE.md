@@ -89,7 +89,7 @@ A service should refer to a logical dataset, for example `family-photos/library`
 
 ### Mount contract
 
-Each logical role resolves to one stable, verified mount root. The selected path convention must be finalized before role migration. The current implementation uses `/mnt/rbp-nas/<registered-name>`; changing that convention requires an explicit backwards-compatible migration.
+The selected stable role path convention is `/mnt/rbp-nas/roles/<role-id>`. The metadata-only role registry records this path, but the current application does not create or mount it and no service may consume it yet. Existing drive registration and mount behavior remains at `/mnt/rbp-nas/<registered-name>`; moving existing data or mounts to role paths requires an explicit, backed-up migration.
 
 The storage controller must be able to answer:
 
@@ -182,7 +182,7 @@ Current repository deployment remains partially manual. The repository now inclu
 - The storage and Samba helpers are manually installed and separately authorized.
 - The repository does not currently contain an all-in-one installer or integrated Syncthing, Tailscale, and PiGallery2 adapters.
 
-The remaining target deployment work includes versioned upgrade/update flows, immutable release assets, broader verification, and selected service adapters. Same-release idempotent reruns and explicit rollback for current-schema transaction journals are implemented. Documentation must continue to label these as planned until code, tests, and hardware verification exist.
+A metadata-only logical storage role registry now separates role ID, display name, physical UUID, filesystem, and relative dataset path. Authenticated read/create endpoints report whether the referenced drive is connected and registered; they explicitly label the role as metadata-only. Role path activation and service integration remain unimplemented. The remaining target deployment work includes versioned upgrade/update flows, immutable release assets, broader verification, and selected service adapters. Same-release idempotent reruns and explicit rollback for current-schema transaction journals are implemented. Documentation must continue to label these as planned until code, tests, and hardware verification exist.
 
 ## 10. Decisions required before a generic installer
 

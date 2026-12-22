@@ -122,3 +122,10 @@ The package builder is `installer/package.py`. It requires the CI-built frontend
 installer/archive.py provides a non-privileged package verification and staging layer. It checks the detached SHA-256 file, manifest product/schema/version/commit, expected commit when supplied, normalized paths confined to rbp-nas/, duplicate paths, regular-file/directory-only members, and compressed/unpacked/member-count limits. Extraction uses exclusive file creation into a newly created staging directory; it does not use tarfile.extract() and does not modify host service configuration.
 
 This is not yet the transactional host installer. The staging layer deliberately does not install packages, write /etc, alter ownership outside staging, create sudoers rules, enable services, or adopt existing services/drives. Those actions remain blocked until the separate transaction/rollback layer and its failure-path tests are implemented.
+
+
+## 12. Rollback-capable file transaction primitives
+
+installer/transaction.py now provides a narrowly scoped, testable file transaction primitive for installer-owned regular files. It enforces an explicit path allowlist, rejects symlinked targets/ancestors and non-regular existing targets, stores backups in a private transaction directory, replaces files atomically with fsync, and can restore prior bytes, mode, and ownership or remove newly created files when the surrounding operation fails. A committed transaction retains its backup and a JSON journal for audit/recovery reference.
+
+This is a building block, not the complete installer transaction coordinator. It does not yet provide crash-recovery replay, safe directory creation/removal, package-manager rollback, systemd/sudoers validation and activation, owner-confirmation UI/CLI, or post-install service verification. No host changes are made by importing or testing this module. Do not use it to deploy to a live Pi until the remaining coordinator and recovery paths are implemented and tested.

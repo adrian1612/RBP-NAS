@@ -143,3 +143,8 @@ Formatting, partitioning, filesystem repair, RAID, LVM, ZFS, encryption manageme
 3. Mount lifecycle: isolated privileged helper, confirmations, rollback, tests.
 4. Samba integration: additive share management, validation, rollback.
 5. Device events: read-only automatic inventory refresh and safe disconnect/reconnect using UUID identity; test with the spare USB drive.
+
+
+## Storage helper diagnostics
+
+- Privileged storage helper failures must preserve and report the underlying command's stderr/stdout (with bounded output) or a clear timeout message. Never replace an actionable unmount failure such as a busy mount with a generic error; do not use force or lazy unmount as an automatic workaround.

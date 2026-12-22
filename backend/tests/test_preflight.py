@@ -28,8 +28,12 @@ def make_host(tmp_path, *, memory_mib=1024, free_bytes=2 * 1024**3, ports=""):
 
     def command(command, timeout=3):
         commands.append(command)
+        if command[0].endswith("dpkg-query"):
+            return SimpleNamespace(returncode=0, stdout="installed")
         if command[0].endswith("/ss"):
             return SimpleNamespace(returncode=0, stdout=ports)
+        if command[0].endswith("dpkg-query"):
+            return SimpleNamespace(returncode=0, stdout="installed")
         if command[:2] == ["systemctl", "is-active"]:
             return SimpleNamespace(returncode=3, stdout="inactive")
         return SimpleNamespace(returncode=0, stdout="")
@@ -39,7 +43,7 @@ def make_host(tmp_path, *, memory_mib=1024, free_bytes=2 * 1024**3, ports=""):
         proc_root=proc,
         machine="aarch64",
         disk_usage_fn=lambda _: SimpleNamespace(free=free_bytes),
-        which_fn=lambda name: f"/usr/bin/{name}" if name in {"apt-get", "ss"} else None,
+        which_fn=lambda name: f"/usr/bin/{name}" if name in {"apt-get", "ss", "dpkg-query"} else None,
         command_fn=command,
         network_fn=lambda: (True, "network test passed"),
     )
@@ -51,7 +55,7 @@ def test_preflight_passes_supported_host_and_is_read_only(tmp_path):
     assert report["can_install"] is True
     assert report["summary"]["failed"] == 0
     assert any(item["id"] == "hardware" and item["status"] == "warn" for item in report["checks"])
-    assert all(command[0] in {"/usr/bin/ss", "systemctl", "findmnt"} for command in commands)
+    assert all(command[0] in {"/usr/bin/ss", "/usr/bin/dpkg-query", "systemctl", "findmnt"} for command in commands)
 
 
 def test_preflight_rejects_unsupported_os_and_architecture(tmp_path):
@@ -85,7 +89,7 @@ def test_preflight_blocks_when_required_network_is_unavailable(tmp_path):
         proc_root=tmp_path / "proc",
         machine="aarch64",
         disk_usage_fn=lambda _: SimpleNamespace(free=2 * 1024**3),
-        which_fn=lambda name: f"/usr/bin/{name}" if name in {"apt-get", "ss"} else None,
+        which_fn=lambda name: f"/usr/bin/{name}" if name in {"apt-get", "ss", "dpkg-query"} else None,
         command_fn=lambda command, timeout=3: SimpleNamespace(returncode=3, stdout=""),
         network_fn=lambda: (False, "offline"),
     )
@@ -105,6 +109,8 @@ def test_preflight_warns_about_existing_services_without_blocking(tmp_path):
     report, _ = make_host(tmp_path)
 
     def command(command, timeout=3):
+        if command[0].endswith("dpkg-query"):
+            return SimpleNamespace(returncode=0, stdout="installed")
         if command[:2] == ["systemctl", "list-units"]:
             return SimpleNamespace(returncode=0, stdout="smbd.service loaded active running Samba SMB Daemon\\n")
         return SimpleNamespace(returncode=0, stdout="")
@@ -112,7 +118,7 @@ def test_preflight_warns_about_existing_services_without_blocking(tmp_path):
     report = preflight.collect_preflight(
         system_root=root, proc_root=proc, machine="aarch64",
         disk_usage_fn=lambda _: SimpleNamespace(free=2 * 1024**3),
-        which_fn=lambda name: f"/usr/bin/{name}" if name in {"apt-get", "ss"} else None,
+        which_fn=lambda name: f"/usr/bin/{name}" if name in {"apt-get", "ss", "dpkg-query"} else None,
         command_fn=command, network_fn=lambda: (True, "online"),
     )
     item = next(item for item in report["checks"] if item["id"] == "existing_services")
@@ -126,6 +132,8 @@ def test_preflight_reports_existing_mounted_data_without_modifying_it(tmp_path):
     make_host(tmp_path)
 
     def command(command, timeout=3):
+        if command[0].endswith("dpkg-query"):
+            return SimpleNamespace(returncode=0, stdout="installed")
         if command[0] == "findmnt":
             return SimpleNamespace(returncode=0, stdout="/dev/sda1 /mnt/family ntfs3\\n")
         if command[0] == "/usr/bin/ss":
@@ -137,7 +145,7 @@ def test_preflight_reports_existing_mounted_data_without_modifying_it(tmp_path):
     report = preflight.collect_preflight(
         system_root=root, proc_root=proc, machine="aarch64",
         disk_usage_fn=lambda _: SimpleNamespace(free=2 * 1024**3),
-        which_fn=lambda name: f"/usr/bin/{name}" if name in {"apt-get", "ss"} else None,
+        which_fn=lambda name: f"/usr/bin/{name}" if name in {"apt-get", "ss", "dpkg-query"} else None,
         command_fn=command, network_fn=lambda: (True, "online"),
     )
     item = next(item for item in report["checks"] if item["id"] == "existing_mounts")
@@ -151,7 +159,7 @@ def test_preflight_warns_when_mount_inspection_cannot_run(tmp_path):
     report = preflight.collect_preflight(
         system_root=tmp_path / "root", proc_root=tmp_path / "proc", machine="aarch64",
         disk_usage_fn=lambda _: SimpleNamespace(free=2 * 1024**3),
-        which_fn=lambda name: f"/usr/bin/{name}" if name in {"apt-get", "ss"} else None,
+        which_fn=lambda name: f"/usr/bin/{name}" if name in {"apt-get", "ss", "dpkg-query"} else None,
         command_fn=lambda command, timeout=3: SimpleNamespace(returncode=1, stdout="") if command[0] == "findmnt" else SimpleNamespace(returncode=0, stdout=""),
         network_fn=lambda: (True, "online"),
     )

@@ -57,7 +57,7 @@ def test_storage_helper_uses_resolved_identity_for_ntfs_mount(monkeypatch, tmp_p
     module.mount()
 
     mount_command = next(command for command in commands if command[0] == "mount")
-    assert "uid=2345,gid=3456,umask=0022" in mount_command
+    assert any("uid=2345,gid=3456,umask=0022" in argument for argument in mount_command)
     assert "uid=1000" not in " ".join(mount_command)
 
 

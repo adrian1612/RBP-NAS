@@ -16,7 +16,7 @@ def setup_config_tree(tmp_path):
     systemd.mkdir(parents=True)
     sudoers.mkdir(parents=True, mode=0o700)
     backup = tmp_path / "var/lib/rbp-nas-installer-backups"
-    backup.parent.mkdir(parents=True)
+    backup.parent.mkdir(parents=True, exist_ok=True)
     return systemd, sudoers, backup
 
 

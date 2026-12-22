@@ -95,6 +95,7 @@ def test_confirmed_stage_contains_candidates_but_does_not_touch_host(tmp_path, m
     )
     assert result["state"] == "staged-not-installed"
     assert result["host_modified"] is False
+    assert destination.stat().st_mode & 0o777 == 0o700
     assert (destination / "package/rbp-nas/backend/run.py").is_file()
     assert "User=admin" in (destination / "candidates/rbp-nas.service").read_text()
     assert json.loads((destination / "candidates/identity.json").read_text()) == {"username": "admin"}

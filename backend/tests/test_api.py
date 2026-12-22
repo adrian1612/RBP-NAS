@@ -360,6 +360,7 @@ def test_samba_helper_adds_and_removes_only_its_managed_block(tmp_path, monkeypa
         return SimpleNamespace(stdout="")
 
     monkeypatch.setattr(module, "run", fake_run)
+    monkeypatch.setattr(module, "host_run", fake_run)
     module.main(["add", "a1b2-c3d4", "Spare USB"])
     added = config.read_text(encoding="utf-8")
     assert backup.read_text(encoding="utf-8") == original

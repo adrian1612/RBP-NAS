@@ -12,7 +12,7 @@ from app.services.roles import (
 
 def mountinfo(mountpoint, major_minor="8:17", filesystem="ntfs"):
     # Minimal valid /proc/self/mountinfo record. Paths use kernel octal escapes.
-    escaped = mountpoint.replace(" ", r"\\040")
+    escaped = mountpoint.replace(" ", r"\040")
     return f"42 25 {major_minor} / {escaped} rw,relatime - {filesystem} /dev/sdb1 rw\n"
 
 

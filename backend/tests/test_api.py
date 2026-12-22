@@ -152,3 +152,49 @@ def test_frontend_missing_returns_clear_error(tmp_path):
     response = app.test_client().get("/")
     assert response.status_code == 503
     assert "Frontend build is missing" in response.get_json()["error"]
+
+def test_mount_requires_registration_and_calls_restricted_helper(tmp_path):
+    calls = []
+    def runner(*args):
+        calls.append(args)
+    app = create_app(
+        drive_provider=lambda: [USB], registry_path=tmp_path / "registry.json",
+        storage_runner=runner,
+        config={"TESTING": True, "NAS_ADMIN_PASSWORD": "test-password", "SECRET_KEY": "test-secret"},
+    )
+    client = app.test_client()
+    csrf = client.get("/api/session").get_json()["csrfToken"]
+    csrf = client.post("/api/login", json={"password":"test-password"}, headers={"X-CSRF-Token":csrf}).get_json()["csrfToken"]
+    response = client.post("/api/storage/mount", json={"uuid":"usb-uuid"}, headers={"X-CSRF-Token":csrf})
+    assert response.status_code == 404
+    assert calls == []
+
+    # Registering stores metadata only; the injected runner is only reached by an explicit mount request.
+    assert client.post("/api/registrations", json={"uuid":"usb-uuid","name":"Spare USB"},
+                       headers={"X-CSRF-Token":csrf}).status_code == 201
+    response = client.post("/api/storage/mount", json={"uuid":"usb-uuid"}, headers={"X-CSRF-Token":csrf})
+    assert response.status_code == 200
+    assert response.get_json()["status"] == "mounted"
+    assert calls == [("mount", "usb-uuid", "ntfs", "Spare USB")]
+
+
+def test_storage_action_requires_csrf(client):
+    browser, _ = client
+    response = browser.post("/api/storage/mount", json={"uuid":"usb-uuid"})
+    assert response.status_code == 403
+
+
+def test_mount_refuses_ineligible_drive(tmp_path):
+    calls = []
+    app = create_app(
+        drive_provider=lambda: [{**USB, "removable":False}],
+        registry_path=tmp_path / "registry.json", storage_runner=lambda *args: calls.append(args),
+        config={"TESTING": True, "NAS_ADMIN_PASSWORD": "test-password", "SECRET_KEY": "test-secret"},
+    )
+    client = app.test_client()
+    csrf = client.get("/api/session").get_json()["csrfToken"]
+    csrf = client.post("/api/login", json={"password":"test-password"}, headers={"X-CSRF-Token":csrf}).get_json()["csrfToken"]
+    client.post("/api/registrations", json={"uuid":"usb-uuid","name":"Spare USB"}, headers={"X-CSRF-Token":csrf})
+    response = client.post("/api/storage/mount", json={"uuid":"usb-uuid"}, headers={"X-CSRF-Token":csrf})
+    assert response.status_code == 403
+    assert calls == []

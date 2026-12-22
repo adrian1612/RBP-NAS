@@ -157,7 +157,7 @@ def main(argv):
     if os.geteuid() != 0:
         raise Refusal("This helper must be run with its restricted root permission.")
     if argv == ["inventory"]:
-        result = host_run(["lsblk", "--json", "--bytes", "--tree", "--output", "NAME,PATH,SIZE,TYPE,FSTYPE,LABEL,UUID,MOUNTPOINTS,TRAN,RM,RO,MODEL,SERIAL"])
+        result = host_run(["lsblk", "--json", "--bytes", "--tree", "--output", "NAME,PATH,SIZE,TYPE,FSTYPE,LABEL,UUID,MAJ:MIN,MOUNTPOINTS,TRAN,RM,RO,MODEL,SERIAL"])
         print(result.stdout, end="")
         return
     if len(argv) != 4 or argv[0] not in {"mount", "unmount"}:

@@ -91,7 +91,7 @@ def test_existing_app_or_helper_paths_are_never_overwritten(tmp_path):
     package = make_package(tmp_path)
     locations = paths(tmp_path)
     (locations[2] / "rbp-nas-storage").write_text("keep me")
-    with pytest.raises(payload.PayloadInstallError, match="partial or mixed"):
+    with pytest.raises(payload.PayloadInstallError, match="incomplete or mixed"):
         run_install(package, locations)
     assert (locations[2] / "rbp-nas-storage").read_text() == "keep me"
     assert not locations[0].exists()

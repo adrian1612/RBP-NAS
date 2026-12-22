@@ -150,8 +150,7 @@ def install_core_payload(package_root, service_identity, *, confirmation,
         "service_user": service_identity.username,
         "files": sorted(file_records, key=lambda item: item["path"]),
     }
-    install_manifest_content = (json.dumps(install_manifest, indent=2, sort_keys=True) + "
-").encode("utf-8")
+    install_manifest_content = (json.dumps(install_manifest, indent=2, sort_keys=True) + "\n").encode("utf-8")
 
     # A complete, byte-for-byte matching installation is a safe no-op.
     expected_files = {Path(item["path"]): item for item in file_records}

@@ -41,11 +41,11 @@ def share_section(uuid):
     return f"RBP-NAS-{suffix}"
 
 
-def target_for(name):
+def target_for(name, check_target=True):
     if not NAME_RE.fullmatch(name) or name.endswith((".", " ")):
         raise Refusal("Invalid registered drive name.")
     target = MOUNT_ROOT / name
-    if MOUNT_ROOT.is_symlink() or target.is_symlink():
+    if MOUNT_ROOT.is_symlink() or (check_target and target.is_symlink()):
         raise Refusal("Managed mount paths must not be symlinks.")
     if MOUNT_ROOT.exists() and target.parent.resolve(strict=True) != MOUNT_ROOT.resolve(strict=True):
         raise Refusal("Unsafe managed mount path.")
@@ -176,10 +176,17 @@ def main(argv):
     operation, uuid, name = argv
     if not UUID_RE.fullmatch(uuid):
         raise Refusal("Invalid filesystem UUID.")
-    target = target_for(name)
+    # Only share creation needs to inspect the mounted child path. Status,
+    # disable, and scoped disconnect must still work when a FUSE mount is stale.
+    target = target_for(name, check_target=operation == "add")
     if operation == "add":
-        if not MOUNT_ROOT.is_dir() or not target.is_dir():
-            raise Refusal("Managed mount directory is unavailable.")
+        try:
+            if not MOUNT_ROOT.is_dir() or not target.is_dir():
+                raise Refusal("Managed mount directory is unavailable.")
+        except OSError as exc:
+            if exc.errno == 107:  # ENOTCONN on Linux
+                raise Refusal("Drive mount is stale or disconnected. Unmount it normally, then mount it again.") from exc
+            raise
         verify_mounted(uuid, target)
     content = read_config()
     base, managed = extract_block(content)

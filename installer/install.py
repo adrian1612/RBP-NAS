@@ -7,7 +7,9 @@ import argparse
 import json
 import os
 import shutil
+import stat
 import sys
+import tempfile
 from pathlib import Path
 
 if __package__ in {None, ""}:
@@ -97,7 +99,66 @@ def stage_install(plan, archive_path, destination, *, confirmation):
         raise InstallPlanError("A valid verified installation plan is required.")
     destination = Path(destination)
     if destination.exists() or destination.is_symlink():
-        raise InstallPlanError("Staging destination must be a new, non-existing directory.")
+        try:
+            info = destination.lstat()
+            if (not stat.S_ISDIR(info.st_mode) or stat.S_ISLNK(info.st_mode)
+                    or info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o700):
+                raise InstallPlanError("Existing staging directory ownership or permissions are unsafe.")
+            package_dir = destination / "package"
+            candidates = destination / "candidates"
+            for directory in (package_dir, candidates):
+                child_info = directory.lstat()
+                if not stat.S_ISDIR(child_info.st_mode) or stat.S_ISLNK(child_info.st_mode):
+                    raise InstallPlanError("Existing staging tree contains an unsafe directory.")
+            expected_candidates = {
+                "rbp-nas.service": plan["_candidates"]["systemd"].encode("utf-8"),
+                "identity.json": plan["_candidates"]["identity"].encode("utf-8"),
+                "rbp-nas.sudoers": plan["_candidates"]["sudoers"].encode("utf-8"),
+            }
+            for name, expected in expected_candidates.items():
+                candidate = candidates / name
+                candidate_info = candidate.lstat()
+                if (not stat.S_ISREG(candidate_info.st_mode) or stat.S_ISLNK(candidate_info.st_mode)
+                        or stat.S_IMODE(candidate_info.st_mode) != 0o600
+                        or candidate.read_bytes() != expected):
+                    raise InstallPlanError("Existing staged configuration differs from the verified installation plan.")
+            with tempfile.TemporaryDirectory(prefix=".rbp-nas-stage-check-", dir=destination.parent) as temporary:
+                verification = Path(temporary) / "package"
+                archive.extract_verified_archive(
+                    archive_path, verification,
+                    expected_commit=plan["archive"]["manifest"]["commit"],
+                )
+                def snapshot(root):
+                    directories, files = [], {}
+                    for current, dirnames, filenames in os.walk(root, topdown=True, followlinks=False):
+                        current_path = Path(current)
+                        for name in dirnames:
+                            item = current_path / name
+                            item_info = item.lstat()
+                            if not stat.S_ISDIR(item_info.st_mode) or stat.S_ISLNK(item_info.st_mode):
+                                raise InstallPlanError("Existing staged package contains an unsafe directory.")
+                            directories.append(str(item.relative_to(root)))
+                        for name in filenames:
+                            item = current_path / name
+                            item_info = item.lstat()
+                            if not stat.S_ISREG(item_info.st_mode) or stat.S_ISLNK(item_info.st_mode):
+                                raise InstallPlanError("Existing staged package contains a link or special file.")
+                            files[str(item.relative_to(root))] = (
+                                item.read_bytes(), stat.S_IMODE(item_info.st_mode)
+                            )
+                    return sorted(directories), files
+                if snapshot(package_dir) != snapshot(verification):
+                    raise InstallPlanError("Existing staged package differs from the verified archive.")
+            return {
+                "state": "staging-already-current",
+                "staging_directory": str(destination),
+                "host_modified": False,
+                "activation_performed": False,
+            }
+        except InstallPlanError:
+            raise
+        except (OSError, archive.ArchiveError) as exc:
+            raise InstallPlanError("Existing staging directory is incomplete or cannot be verified; refusing to overwrite it.") from exc
 
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.mkdir(mode=0o700)

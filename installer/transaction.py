@@ -149,7 +149,9 @@ class FileTransaction:
                 os.fsync(output.fileno())
             shutil.copystat(backup, temporary, follow_symlinks=False)
             if uid is not None and gid is not None:
-                os.chown(temporary, uid, gid)
+                current = temporary.stat()
+                if (current.st_uid, current.st_gid) != (uid, gid):
+                    os.chown(temporary, uid, gid)
             os.replace(temporary, target)
             _fsync_directory(target.parent)
         except Exception:

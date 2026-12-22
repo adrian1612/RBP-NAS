@@ -168,6 +168,7 @@ def provision_runtime(service_identity, *, app_dir="/opt/rbp-nas",
             f"NAS_SECRET_KEY={secrets.token_hex(32)}\n"
             "NAS_COOKIE_SECURE=false\n"
             f"NAS_REGISTRY_PATH={state_dir / 'registrations.json'}\n"
+            f"NAS_AUTH_FILE={state_dir / 'auth.json'}\n"
         ).encode("ascii")
         with FileTransaction(backup_root, allowed_roots=(config, state_parent)) as transaction:
             transaction.create_directory(

@@ -111,6 +111,10 @@ def main(argv):
     global UUID, FS, NAME
     if os.geteuid() != 0:
         raise Refusal("This helper must be run with its restricted root permission.")
+    if argv == ["inventory"]:
+        result = host_run(["lsblk", "--json", "--bytes", "--tree", "--output", "NAME,PATH,SIZE,TYPE,FSTYPE,LABEL,UUID,MOUNTPOINTS,TRAN,RM,RO,MODEL,SERIAL"])
+        print(result.stdout, end="")
+        return
     if len(argv) != 4 or argv[0] not in {"mount", "unmount"}:
         raise Refusal("Invalid helper request.")
     operation, UUID, FS, NAME = argv

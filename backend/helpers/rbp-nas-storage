@@ -6,12 +6,16 @@ by the web-service account. Never invoke this helper through a shell.
 """
 import json
 import os
+import pwd
 import re
 import subprocess
 import sys
 from pathlib import Path
 
 MOUNT_ROOT = Path("/mnt/rbp-nas")
+IDENTITY_CONFIG = Path("/etc/rbp-nas/identity.json")
+DEFAULT_SERVICE_USER = "admin"
+USERNAME_RE = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.-]{0,31}$")
 UUID_RE = re.compile(r"^[A-Fa-f0-9-]{4,128}$")
 FILESYSTEMS = {"ntfs": "ntfs-3g", "exfat": "exfat", "vfat": "vfat", "ext4": "ext4"}
@@ -20,6 +24,34 @@ PROTECTED = {"/", "/boot", "/boot/firmware", "/efi", "/mnt/homelab-drive"}
 
 class Refusal(Exception):
     pass
+
+
+def service_identity():
+    """Resolve account identity from root-controlled config, never request data."""
+    username = DEFAULT_SERVICE_USER
+    try:
+        if IDENTITY_CONFIG.is_symlink():
+            raise Refusal("RBP-NAS identity configuration must not be a symlink.")
+        metadata = IDENTITY_CONFIG.stat()
+        if metadata.st_uid != 0 or metadata.st_mode & 0o022:
+            raise Refusal("RBP-NAS identity configuration must be root-owned and not group/world-writable.")
+        payload = json.loads(IDENTITY_CONFIG.read_text(encoding="utf-8"))
+        if not isinstance(payload, dict) or set(payload) != {"username"}:
+            raise Refusal("RBP-NAS identity configuration has an invalid format.")
+        username = payload.get("username")
+    except FileNotFoundError:
+        # Backward-compatible default for the existing manual admin deployment.
+        pass
+    except (OSError, UnicodeError, ValueError) as exc:
+        raise Refusal("Unable to read RBP-NAS identity configuration.") from exc
+
+    if not isinstance(username, str) or not USERNAME_RE.fullmatch(username):
+        raise Refusal("Configured RBP-NAS Linux account name is invalid.")
+    try:
+        account = pwd.getpwnam(username)
+    except KeyError as exc:
+        raise Refusal("Configured RBP-NAS Linux account does not exist.") from exc
+    return username, account.pw_uid, account.pw_gid
 
 
 def run(command):
@@ -96,7 +128,8 @@ def mount():
     os.chmod(target, 0o755)
     options = "nosuid,nodev"
     if FS in {"ntfs", "exfat", "vfat"}:
-        options += ",uid=1000,gid=1000,umask=0022"
+        _, uid, gid = service_identity()
+        options += f",uid={uid},gid={gid},umask=0022"
     host_run(["mount", "-t", FILESYSTEMS[FS], "-o", options, f"UUID={UUID}", str(target)])
     print("mounted")
 

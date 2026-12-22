@@ -248,7 +248,7 @@ def provision_runtime(service_identity, *, app_dir="/opt/rbp-nas",
             f"NAS_REGISTRY_PATH={state_dir / 'registrations.json'}\n"
             f"NAS_AUTH_FILE={state_dir / 'auth.json'}\n"
         ).encode("ascii")
-        with FileTransaction(backup_root, allowed_roots=(config, state_dir)) as transaction:
+        with FileTransaction(backup_root, allowed_roots=(config, state_dir),\n                             metadata={"purpose": "runtime-provision",\n                                       "venv_path": str(final),\n                                       "service_uid": service_identity.uid,\n                                       "service_gid": service_identity.gid}) as transaction:
             transaction.create_directory(
                 state_dir, mode=0o750, uid=service_identity.uid, gid=service_identity.gid,
             )

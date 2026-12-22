@@ -71,6 +71,12 @@ def test_activation_publishes_policy_checks_permissions_starts_and_health_checks
     assert unit.exists()
 
 
+def test_activation_accepts_explicit_tailscale_address(tmp_path, monkeypatch):
+    args, _, _, env, _ = _fixture(tmp_path, monkeypatch)
+    activation.activate_services(**args, listen_address="100.100.17.64", runner=Runner(), health_checker=GOOD_HEALTH)
+    assert "NAS_HOST=100.100.17.64" in env.read_text()
+
+
 def test_activation_accepts_explicit_private_lan_address(tmp_path, monkeypatch):
     args, _, _, env, _ = _fixture(tmp_path, monkeypatch)
     activation.activate_services(**args, listen_address="192.168.1.20", runner=Runner(), health_checker=GOOD_HEALTH)

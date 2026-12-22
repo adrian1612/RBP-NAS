@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faHardDrive, faRotate, faCircleCheck, faCircleExclamation, faPlus, faLock, faRightFromBracket } from "@fortawesome/free-solid-svg-icons";
 import type { Drive, Registration, SystemMetrics } from "./types";
@@ -35,9 +35,12 @@ export default function App() {
   const [notice, setNotice] = useState("");
   const [systemMetrics, setSystemMetrics] = useState<SystemMetrics | null>(null);
   const [systemError, setSystemError] = useState(false);
+  const inventoryInFlight = useRef(false);
 
-  const loadDrives = useCallback(async () => {
-    setLoading(true); setError("");
+  const loadDrives = useCallback(async (showLoading = true) => {
+    if (inventoryInFlight.current) return;
+    inventoryInFlight.current = true;
+    if (showLoading) { setLoading(true); setError(""); }
     try {
       const [dr, rr] = await Promise.all([fetch("/api/drives"), fetch("/api/registrations")]);
       if (dr.status === 401 || rr.status === 401) { setAuthenticated(false); return; }
@@ -46,8 +49,11 @@ export default function App() {
       const r = await rr.json() as {registrations: Registration[]};
       setDrives(d.drives); setRegistrations(r.registrations);
     } catch {
-      setError("Can't load NAS storage information. Check that the backend is running.");
-    } finally { setLoading(false); }
+      setError("Can't refresh NAS storage information. Check that the backend is running.");
+    } finally {
+      if (showLoading) setLoading(false);
+      inventoryInFlight.current = false;
+    }
   }, []);
 
   useEffect(() => {
@@ -75,6 +81,14 @@ export default function App() {
     const timer = window.setInterval(() => void refreshSystem(), 10000);
     return () => { active = false; window.clearInterval(timer); };
   }, [authenticated]);
+
+  useEffect(() => {
+    if (!authenticated) return;
+    const timer = window.setInterval(() => {
+      if (!inventoryInFlight.current) void loadDrives(false);
+    }, 10000);
+    return () => window.clearInterval(timer);
+  }, [authenticated, loadDrives]);
 
   useEffect(() => {
     let active = true;
@@ -216,7 +230,7 @@ export default function App() {
       <div className="flex items-center gap-3"><span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700">Signed in</span><button onClick={()=>void logout()} className="inline-flex items-center gap-2 rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700"><FontAwesomeIcon icon={faRightFromBracket}/> Sign out</button></div>
     </div></header>
     <section className="mx-auto max-w-5xl px-5 py-8">
-      <div className="mb-6 flex flex-wrap items-end justify-between gap-4"><div><p className="text-sm font-medium text-sky-700">OVERVIEW</p><h2 className="mt-1 text-2xl font-bold text-slate-900">Connected drives</h2><p className="mt-1 text-sm text-slate-500">View and register USB storage connected to your Raspberry Pi.</p></div>
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-4"><div><p className="text-sm font-medium text-sky-700">OVERVIEW</p><h2 className="mt-1 text-2xl font-bold text-slate-900">Connected drives</h2><p className="mt-1 text-sm text-slate-500">View and register USB storage connected to your Raspberry Pi. Drive changes are checked automatically every 10 seconds; drives are never mounted or shared automatically.</p></div>
         <button onClick={()=>void loadDrives()} disabled={loading||saving} className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm disabled:opacity-50"><FontAwesomeIcon icon={faRotate} spin={loading}/> Refresh</button>
       </div>
       {error && <div role="alert" className="mb-4 flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800"><FontAwesomeIcon icon={faCircleExclamation}/>{error}</div>}
@@ -248,7 +262,7 @@ export default function App() {
         {!!systemMetrics?.warnings?.length && <ul className="mt-3 space-y-1 text-xs text-amber-700">{systemMetrics.warnings.map(warning=><li key={warning}>• {warning}</li>)}</ul>}
       </section>
       {loading ? <p role="status" className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">Scanning connected drives…</p> :
-       drives.length===0 ? <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center"><FontAwesomeIcon icon={faHardDrive} className="text-3xl text-slate-400"/><h3 className="mt-3 font-semibold text-slate-800">No partitions found</h3><p className="mt-1 text-sm text-slate-500">Connect a USB drive, then refresh this page.</p></div> :
+       drives.length===0 ? <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center"><FontAwesomeIcon icon={faHardDrive} className="text-3xl text-slate-400"/><h3 className="mt-3 font-semibold text-slate-800">No partitions found</h3><p className="mt-1 text-sm text-slate-500">Connect a USB drive; this list checks automatically.</p></div> :
        <div className="grid gap-4 md:grid-cols-2">{drives.map((drive,index)=>{
          const registration=registrations.find(item=>item.uuid===drive.uuid);
          const canRegister=drive.status==="unmounted"&&drive.removable&&!drive.read_only&&["ntfs","exfat","vfat","ext4"].includes(drive.filesystem||"")&&Boolean(drive.uuid)&&!registration;

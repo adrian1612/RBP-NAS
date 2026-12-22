@@ -10,3 +10,14 @@ export type Registration = {
   label: string | null; model: string | null; created_at: string;
   share_enabled?: boolean; share_name?: string;
 };
+
+export type SystemMetrics = {
+  status: "healthy" | "degraded" | "unknown";
+  cpu_percent: number | null;
+  temperature_c: number | null;
+  memory: { total_bytes: number; used_bytes: number; used_percent: number } | null;
+  root_disk: { total_bytes: number; used_bytes: number; used_percent: number | null } | null;
+  uptime_seconds: number | null;
+  load_average: number[] | null;
+  warnings: string[];
+};

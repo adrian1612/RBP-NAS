@@ -36,14 +36,28 @@
 - Configure a persistent random Flask secret key outside the repository.
 - Intended for a trusted LAN only; no public-internet exposure.
 
-### Production runtime\n- Serve the compiled React frontend and API from one origin.\n- Use Waitress, not Flask's development server.\n- Default to loopback binding; allow explicit trusted-LAN binding through configuration.\n- Store the persistent session secret and registration registry outside the repository.\n- Run as an unprivileged service account.\n\n### Drive registration — metadata only
-- Allow registration only for connected, removable, unmounted partitions with a recognized filesystem and UUID.
+### Production runtime
+- Serve the compiled React frontend and API from one origin.
+- Use Waitress, not Flask's development server.
+- Default to loopback binding; allow explicit trusted-LAN binding through configuration.
+- Store the persistent session secret and registration registry outside the repository.
+- Run as an unprivileged service account.
+
+### Drive registration — metadata only
+- Allow registration only for connected, removable, writable, unmounted partitions with a UUID and a supported filesystem (NTFS, exFAT, vfat, or ext4).
 - Assign a unique friendly name (1–32 safe characters) and store against filesystem UUID, never /dev/sdX.
 - Persist metadata in the app registry using an atomic file replacement.
 - Reject protected, mounted, non-removable, unrecognized, duplicate, or unsafe entries.
 - Registration does not mount, format, partition, edit fstab, or change Samba.
 
-### Mount / unmount\n- Show explicit Mount or Unmount controls only for registered removable drives.\n- Require browser confirmation and authenticated CSRF-protected API requests.\n- Invoke one fixed root-owned helper through a narrow sudo rule; never run the web process as root.\n- Helper re-checks UUID, filesystem, removable/read-only status, and expected mount location before acting.\n- Managed paths are restricted to /mnt/rbp-nas/<registered-name>; normal unmount only, never force or lazy unmount.\n- Supported filesystems: NTFS, exFAT, FAT (vfat), and ext4.\n- Mount/unmount operations do not change Samba; share management is a separate explicit action. No fstab edits, formatting, partitioning, or filesystem repair.
+### Mount / unmount
+- Show explicit Mount or Unmount controls only for registered removable drives.
+- Require browser confirmation and authenticated CSRF-protected API requests.
+- Invoke one fixed root-owned helper through a narrow sudo rule; never run the web process as root.
+- Helper re-checks UUID, filesystem, removable/read-only status, and expected mount location before acting.
+- Managed paths are restricted to /mnt/rbp-nas/<registered-name>; normal unmount only, never force or lazy unmount.
+- Supported filesystems: NTFS, exFAT, FAT (vfat), and ext4.
+- Mount/unmount operations do not change Samba; share management is a separate explicit action. No fstab edits, formatting, partitioning, or filesystem repair.
 - Explicit user action and confirmation required.
 - Refuse system/boot partitions and protected or busy volumes.
 - Use stable UUID-based configuration; never force-unmount by default.

@@ -46,6 +46,7 @@ def paths(tmp_path):
     config.parent.mkdir(parents=True)
     libexec.mkdir(parents=True)
     backup = tmp_path / "var/lib/rbp-nas-installer-backups"
+    backup.parent.mkdir(parents=True)
     return app, config, libexec, backup
 
 

@@ -177,9 +177,11 @@ def activate_services(*, username, expected_unit_content, confirmation, listen_a
         raise ActivationError("An RBP-NAS sudoers policy already exists; refusing to overwrite it.")
     if candidate.read_text(encoding="utf-8") != sudoers.render_sudoers_policy(username):
         raise ActivationError("Private sudoers candidate does not match the fixed least-privilege policy.")
+    if not isinstance(expected_unit_content, str) or not expected_unit_content.strip():
+        raise ActivationError("The exact rendered systemd unit candidate is required for activation.")
     unit_text = unit.read_text(encoding="utf-8")
-    if unit_text.count(f"User={username}\n") != 1 or "Description=RBP-NAS" not in unit_text:
-        raise ActivationError("Installed systemd unit does not match the selected RBP-NAS service identity.")
+    if unit_text != expected_unit_content:
+        raise ActivationError("Installed systemd unit differs from the verified rendered candidate.")
     env_content, env_info = _updated_environment(environment_path, listen_address)
 
     health_host = f"[{listen_address}]" if ":" in listen_address else listen_address

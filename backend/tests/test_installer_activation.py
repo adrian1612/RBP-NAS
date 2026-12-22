@@ -32,7 +32,8 @@ def _fixture(tmp_path, monkeypatch):
     monkeypatch.setattr(activation.validators, "validate_systemd_candidate", lambda path: {"valid": True})
     monkeypatch.setattr(activation.validators, "validate_sudoers_candidate", lambda path: {"valid": True})
     return {
-        "username": "admin", "expected_unit_content": unit.read_text(),\n        "confirmation": activation.CONFIRMATION_PHRASE,
+        "username": "admin", "expected_unit_content": unit.read_text(),
+        "confirmation": activation.CONFIRMATION_PHRASE,
         "systemd_dir": systemd, "sudoers_candidate_dir": candidate_dir,
         "sudoers_live_dir": sudoers_live, "environment_path": env,
         "backup_root": backup, "effective_uid": 0,

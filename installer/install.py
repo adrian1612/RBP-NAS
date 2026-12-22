@@ -17,8 +17,10 @@ if __package__ in {None, ""}:
     import preflight
     import sudoers
     import payload
+    import runtime
+    import configuration
 else:
-    from . import archive, identity, preflight, sudoers, payload
+    from . import archive, identity, preflight, sudoers, payload, runtime, configuration
 
 
 CONFIRMATION_PHRASE = "INSTALL RBP-NAS"
@@ -129,6 +131,10 @@ def main(argv=None):
     parser.add_argument("--confirm", help=f"Required exact owner confirmation phrase: {CONFIRMATION_PHRASE}")
     parser.add_argument("--install-core", action="store_true", help="Install static core files transactionally; does not install packages or activate services.")
     parser.add_argument("--install-core-confirm", help="Required exact phrase: INSTALL RBP-NAS CORE FILES")
+    parser.add_argument("--provision-runtime", action="store_true", help="Create the selected service account Python virtual environment.")
+    parser.add_argument("--runtime-confirm", help="Required exact phrase: PROVISION RBP-NAS PYTHON RUNTIME")
+    parser.add_argument("--install-config", action="store_true", help="Install and validate inactive systemd/sudoers candidates.")
+    parser.add_argument("--config-confirm", help="Required exact phrase: INSTALL RBP-NAS CONFIGURATION")
     args = parser.parse_args(argv)
     try:
         plan = build_install_plan(
@@ -141,6 +147,14 @@ def main(argv=None):
             raise InstallPlanError("--install-core must be run as root; no staging or host files were created.")
         if args.install_core and args.install_core_confirm != "INSTALL RBP-NAS CORE FILES":
             raise InstallPlanError("Explicit owner confirmation required: INSTALL RBP-NAS CORE FILES.")
+        if args.provision_runtime and not args.install_core:
+            raise InstallPlanError("--provision-runtime requires --install-core.")
+        if args.provision_runtime and args.runtime_confirm != "PROVISION RBP-NAS PYTHON RUNTIME":
+            raise InstallPlanError("Explicit owner confirmation required: PROVISION RBP-NAS PYTHON RUNTIME.")
+        if args.install_config and not args.provision_runtime:
+            raise InstallPlanError("--install-config requires --provision-runtime.")
+        if args.install_config and args.config_confirm != "INSTALL RBP-NAS CONFIGURATION":
+            raise InstallPlanError("Explicit owner confirmation required: INSTALL RBP-NAS CONFIGURATION.")
         if args.confirm is not None:
             result = stage_install(plan, args.archive, args.stage_dir, confirmation=args.confirm)
             print(json.dumps(result, indent=2))
@@ -152,11 +166,23 @@ def main(argv=None):
                     confirmation=args.install_core_confirm,
                 )
                 print(json.dumps(installed, indent=2))
+                if args.provision_runtime:
+                    provisioned = runtime.provision_runtime(
+                        identity.resolve_service_identity(args.username), app_dir=args.app_dir,
+                    )
+                    print(json.dumps(provisioned, indent=2))
+                    if args.install_config:
+                        configured = configuration.install_configuration_candidates(
+                            plan["_candidates"]["systemd"], plan["_candidates"]["sudoers"],
+                            confirmation=args.config_confirm,
+                        )
+                        print(json.dumps(configured, indent=2))
         elif args.install_core:
             raise InstallPlanError("--install-core requires --confirm to stage the verified archive first.")
         else:
             print(f"\nNo files staged. Review the plan, then rerun with --confirm '{CONFIRMATION_PHRASE}'.")
-    except (InstallPlanError, archive.ArchiveError, payload.PayloadInstallError) as exc:
+    except (InstallPlanError, archive.ArchiveError, payload.PayloadInstallError,
+            runtime.RuntimeProvisionError, configuration.ConfigurationInstallError) as exc:
         print(f"RBP-NAS installer stopped safely: {exc}", file=sys.stderr)
         return 1
     return 0

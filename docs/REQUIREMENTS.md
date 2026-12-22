@@ -81,9 +81,14 @@
 - Add a pre-exec UUID/mountpoint check so new SMB connections are refused if the drive is no longer mounted at the expected path.
 - Require a share to be disabled before unmounting its drive.
 
-### Disconnect / reconnect (planned)
-- Mark disconnected registered drives unavailable; never delete their registration or files.
-- Re-identify on reconnect by UUID and restore service only after safe checks.
+### Disconnect / reconnect
+- While signed in, refresh the read-only drive inventory automatically every 10 seconds and retain the manual refresh control.
+- Show only partitions currently reported by the operating system; a missing device must never be treated as an unregistered or newly formatted drive.
+- Keep registration metadata persisted by filesystem UUID when a drive disconnects; do not delete registrations or files.
+- On reconnect, match the returning partition by UUID and restore its saved friendly name and share metadata.
+- Never automatically mount, unmount, enable, or disable a share in response to device events.
+- Samba's managed pre-exec UUID/mountpoint check remains the final guard against opening a share when its expected drive is absent or mounted elsewhere.
+- Polling must not overlap inventory requests, interrupt an in-progress storage action, or block the dashboard when discovery fails.
 
 ## 4. Out of scope
 Formatting, partitioning, filesystem repair, RAID, LVM, ZFS, encryption management, file browser, media gallery, backup scheduler, account administration, and public-internet exposure.
@@ -137,4 +142,4 @@ Formatting, partitioning, filesystem repair, RAID, LVM, ZFS, encryption manageme
 2. Registration and security: persistent metadata registry, safe names, password login, CSRF.
 3. Mount lifecycle: isolated privileged helper, confirmations, rollback, tests.
 4. Samba integration: additive share management, validation, rollback.
-5. Device events: safe disconnect/reconnect and testing with the spare USB drive.
+5. Device events: read-only automatic inventory refresh and safe disconnect/reconnect using UUID identity; test with the spare USB drive.

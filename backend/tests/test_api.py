@@ -366,6 +366,7 @@ def test_samba_helper_adds_and_removes_only_its_managed_block(tmp_path, monkeypa
     spec = importlib.util.spec_from_loader(loader.name, loader)
     module = importlib.util.module_from_spec(spec)
     loader.exec_module(module)
+    monkeypatch.setattr(module, "service_username", lambda: "admin")
 
     mount_root = tmp_path / "rbp-nas"
     target = mount_root / "Spare USB"

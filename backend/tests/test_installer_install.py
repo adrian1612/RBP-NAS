@@ -41,7 +41,7 @@ def make_archive(tmp_path):
 
 
 def good_identity(*_args, **_kwargs):
-    return SimpleNamespace(username="admin", uid=1000, gid=1000, group_name="admin")
+    return install_module.identity.ServiceIdentity("admin", 1000, 1000, "admin")
 
 
 def test_plan_is_read_only_and_lists_all_host_changes(tmp_path, monkeypatch):

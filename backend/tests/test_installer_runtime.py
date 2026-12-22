@@ -38,14 +38,20 @@ def mock_runtime_commands(monkeypatch, *, fail_call=None):
 
     def fake_run(command, **kwargs):
         calls.append(command)
-        if "-m" in command and "venv" in command:
+        module = command[command.index("-m") + 1] if "-m" in command else None
+        if module == "venv":
             stage = Path(command[-1])
             (stage / "bin").mkdir()
             (stage / "bin/python").write_text("#!/bin/sh\n")
             (stage / "bin/python").chmod(0o755)
         if fail_call == len(calls):
             return SimpleNamespace(returncode=1, stdout="", stderr="injected failure")
-        output = ("Flask==3.0.0\npip==24.0\n" if "freeze" in command else ("3.13.1\n" if "-c" in command else ""))
+        if module == "pip" and "freeze" in command:
+            output = "Flask==3.0.0\npip==24.0\n"
+        elif "-c" in command:
+            output = "3.13.1\n"
+        else:
+            output = ""
         return SimpleNamespace(returncode=0, stdout=output, stderr="")
 
     monkeypatch.setattr(runtime.subprocess, "run", fake_run)

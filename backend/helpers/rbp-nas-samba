@@ -1,0 +1,185 @@
+#!/usr/bin/env python3
+"""Restricted helper for additive RBP-NAS Samba share management.
+
+Install root-owned as /usr/local/libexec/rbp-nas-samba. The web process may
+invoke only this fixed helper through a narrow sudoers rule.
+"""
+import hashlib
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+CONFIG = Path("/etc/samba/smb.conf")
+BACKUP = Path("/etc/samba/smb.conf.rbp-nas.bak")
+MOUNT_ROOT = Path("/mnt/rbp-nas")
+NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.-]{0,31}$")
+UUID_RE = re.compile(r"^[A-Fa-f0-9-]{4,128}$")
+BEGIN = "# BEGIN RBP-NAS MANAGED SHARES"
+END = "# END RBP-NAS MANAGED SHARES"
+
+
+class Refusal(Exception):
+    pass
+
+
+def run(command, timeout=20):
+    return subprocess.run(command, check=True, capture_output=True, text=True, timeout=timeout)
+
+
+def share_section(uuid):
+    suffix = hashlib.sha256(uuid.lower().encode("ascii")).hexdigest()[:12].upper()
+    return f"RBP-NAS-{suffix}"
+
+
+def target_for(name):
+    if not NAME_RE.fullmatch(name) or name.endswith((".", " ")):
+        raise Refusal("Invalid registered drive name.")
+    target = MOUNT_ROOT / name
+    if target.parent.resolve(strict=True) != MOUNT_ROOT.resolve(strict=True) or target.is_symlink():
+        raise Refusal("Unsafe managed mount path.")
+    return target
+
+
+def verify_mounted(uuid, target):
+    resolved = run(["readlink", "-f", f"/dev/disk/by-uuid/{uuid}"]).stdout.strip()
+    source = run(["findmnt", "--noheadings", "--output", "SOURCE", "--target", str(target)]).stdout.strip()
+    mounted_target = run(["findmnt", "--noheadings", "--output", "TARGET", "--target", str(target)]).stdout.strip()
+    if not resolved or not source or os.path.realpath(source) != resolved or mounted_target != str(target):
+        raise Refusal("Drive is not mounted at its registered RBP-NAS path.")
+
+
+def read_config():
+    if CONFIG.is_symlink() or not CONFIG.is_file():
+        raise Refusal("Samba configuration is missing or unsafe.")
+    return CONFIG.read_text(encoding="utf-8")
+
+
+def extract_block(content):
+    starts = content.count(BEGIN)
+    ends = content.count(END)
+    if starts != ends or starts > 1:
+        raise Refusal("Managed Samba section markers are inconsistent.")
+    if starts == 0:
+        return content, ""
+    start = content.index(BEGIN)
+    end = content.index(END, start) + len(END)
+    if content[end:].strip() and not content[end:].startswith("\n"):
+        raise Refusal("Managed Samba section is not isolated.")
+    return content[:start].rstrip() + "\n", content[start:end]
+
+
+def render_share(uuid, name, target):
+    section = share_section(uuid)
+    # The friendly name is validated and is never used as a section identifier.
+    return (
+        f"[{section}]\n"
+        f"   comment = RBP-NAS managed drive: {name}\n"
+        f"   path = {target}\n"
+        "   browseable = yes\n"
+        "   read only = no\n"
+        "   valid users = admin\n"
+        "   create mask = 0664\n"
+        "   directory mask = 0775\n"
+    )
+
+
+def write_candidate(content, original_stat):
+    fd, temp_name = tempfile.mkstemp(prefix=".smb.conf.rbp-nas-", dir=str(CONFIG.parent), text=True)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(content)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(temp_name, original_stat.st_mode & 0o7777)
+        os.chown(temp_name, original_stat.st_uid, original_stat.st_gid)
+        run(["testparm", "--suppress-prompt", "--configfile", temp_name], timeout=30)
+        if not BACKUP.exists():
+            shutil.copy2(CONFIG, BACKUP)
+        os.replace(temp_name, CONFIG)
+        try:
+            run(["smbcontrol", "all", "reload-config"])
+        except (subprocess.SubprocessError, OSError):
+            restore_original(content_before_change)
+            raise Refusal("Samba reload failed; the previous configuration was restored.")
+    finally:
+        if os.path.exists(temp_name):
+            os.unlink(temp_name)
+
+
+def restore_original(content):
+    fd, temp_name = tempfile.mkstemp(prefix=".smb.conf.rbp-nas-rollback-", dir=str(CONFIG.parent), text=True)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(content)
+            handle.flush()
+            os.fsync(handle.fileno())
+        current = CONFIG.stat()
+        os.chmod(temp_name, current.st_mode & 0o7777)
+        os.chown(temp_name, current.st_uid, current.st_gid)
+        os.replace(temp_name, CONFIG)
+        run(["smbcontrol", "all", "reload-config"])
+    finally:
+        if os.path.exists(temp_name):
+            os.unlink(temp_name)
+
+
+def main(argv):
+    if os.geteuid() != 0:
+        raise Refusal("This helper must be run with its restricted root permission.")
+    if len(argv) != 3 or argv[0] not in {"add", "remove", "status"}:
+        raise Refusal("Invalid helper request.")
+    operation, uuid, name = argv
+    if not UUID_RE.fullmatch(uuid):
+        raise Refusal("Invalid filesystem UUID.")
+    target = target_for(name)
+    content = read_config()
+    base, managed = extract_block(content)
+    section = share_section(uuid)
+    present = f"[{section}]" in managed
+    if operation == "status":
+        print("enabled" if present else "disabled")
+        return
+    if operation == "add":
+        verify_mounted(uuid, target)
+        if present:
+            print("enabled")
+            return
+        # Refuse a section collision anywhere outside our managed block.
+        if f"[{section}]" in base:
+            raise Refusal("A Samba share with this generated name already exists.")
+        new_managed = managed.rstrip()
+        new_managed = (new_managed + "\n\n" if new_managed else "") + render_share(uuid, name, target).rstrip()
+        updated = base.rstrip() + "\n\n" + BEGIN + "\n" + new_managed + "\n" + END + "\n"
+    else:
+        if not present:
+            print("disabled")
+            return
+        lines = managed.splitlines()
+        kept = []
+        skipping = False
+        for line in lines:
+            if line.strip().startswith("[") and line.strip().endswith("]"):
+                skipping = line.strip() == f"[{section}]"
+            if not skipping:
+                kept.append(line)
+        new_managed = "\n".join(kept).strip()
+        updated = base.rstrip()
+        if new_managed:
+            updated += "\n\n" + BEGIN + "\n" + new_managed + "\n" + END
+        updated += "\n"
+    global content_before_change
+    content_before_change = content
+    write_candidate(updated, CONFIG.stat())
+    print("enabled" if operation == "add" else "disabled")
+
+
+if __name__ == "__main__":
+    try:
+        main(sys.argv[1:])
+    except (Refusal, OSError, subprocess.SubprocessError, ValueError) as exc:
+        print(str(exc) if isinstance(exc, Refusal) else "Samba share operation failed.", file=sys.stderr)
+        sys.exit(1)

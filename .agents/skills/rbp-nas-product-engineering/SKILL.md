@@ -43,6 +43,7 @@ Do not spend time polishing the current development Pi at the expense of reusabl
 - Require explicit owner confirmation before adopting storage or changing existing service configuration.
 - Never identify a persistent drive by `/dev/sdX`; verify stable filesystem identity such as UUID.
 - Never let a dependent service write into an empty mountpoint on the Raspberry Pi root filesystem when its backing drive is missing.
+- Stable logical role paths must remain unavailable to unprivileged services when unmounted: use a root-owned, mode-000 underlying target, verify the mounted target's UUID/filesystem/kernel major:minor before service use, and refuse symlinked or non-empty targets. Never enable a service adapter until role mount/unmount, missing-drive behavior, and service gating have regression coverage.
 - Preserve unrelated Samba shares, Syncthing configuration, device identities, folder IDs, PiGallery2 libraries, and Tailscale enrollment.
 - Do not recursively chown existing user data to solve access problems.
 - Never use force or lazy unmount as a routine workaround.

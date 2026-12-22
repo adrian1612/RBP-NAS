@@ -175,7 +175,7 @@ Installation must be idempotent and support optional integrations. Existing inst
 
 ## 9. Current versus target deployment
 
-Current repository deployment is manual:
+Current repository deployment remains partially manual. The repository now includes a transaction-aware installer foundation, explicit Debian prerequisite handling, and a one-time first-run administrator setup flow, but service activation and recovery are not yet complete:
 
 - One systemd unit runs the Flask/Waitress application.
 - The frontend is built separately.

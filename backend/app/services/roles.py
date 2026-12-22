@@ -4,6 +4,7 @@ A role is stable service intent; a filesystem UUID is the replaceable physical
 identity. This module does not create mountpoints, mount filesystems, or change
 any service configuration.
 """
+import fcntl
 import json
 import os
 import re
@@ -109,28 +110,62 @@ class StorageRoleRegistry:
         dataset = validate_dataset_path(dataset)
         if filesystem not in FILESYSTEMS:
             raise RoleValidationError("This filesystem is not supported for logical storage roles.")
-        roles = self.list()
-        if any(item["role_id"] == role_id for item in roles):
-            raise RoleConflict("That logical role ID is already in use.")
-        if any(item["name"].casefold() == name.casefold() for item in roles):
-            raise RoleConflict("That logical role name is already in use.")
-        record = {
-            "role_id": role_id,
-            "name": name,
-            "uuid": uuid,
-            "filesystem": filesystem,
-            "dataset": dataset,
-            "service_path": f"/mnt/rbp-nas/roles/{role_id}",
-            "created_at": datetime.now(timezone.utc).isoformat(),
-        }
-        self._write(roles + [record])
-        return record
+        self._ensure_parent()
+        lock_path = self.path.with_name(self.path.name + ".lock")
+        flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
+        try:
+            lock_fd = os.open(lock_path, flags, 0o600)
+        except OSError as exc:
+            raise RoleRegistryError("Unable to lock logical storage role registry.") from exc
+        try:
+            lock_info = os.fstat(lock_fd)
+            if (not stat.S_ISREG(lock_info.st_mode) or lock_info.st_uid != os.geteuid()
+                    or stat.S_IMODE(lock_info.st_mode) != 0o600):
+                raise RoleRegistryError("Logical storage role lock permissions or type are unsafe.")
+            fcntl.flock(lock_fd, fcntl.LOCK_EX)
+            roles = self.list()
+            if any(item["role_id"] == role_id for item in roles):
+                raise RoleConflict("That logical role ID is already in use.")
+            if any(item["name"].casefold() == name.casefold() for item in roles):
+                raise RoleConflict("That logical role name is already in use.")
+            record = {
+                "role_id": role_id,
+                "name": name,
+                "uuid": uuid,
+                "filesystem": filesystem,
+                "dataset": dataset,
+                "service_path": f"/mnt/rbp-nas/roles/{role_id}",
+                "created_at": datetime.now(timezone.utc).isoformat(),
+            }
+            self._write(roles + [record])
+            return record
+        finally:
+            try:
+                fcntl.flock(lock_fd, fcntl.LOCK_UN)
+            finally:
+                os.close(lock_fd)
+
+    def _ensure_parent(self):
+        directory = self.path.parent
+        try:
+            directory.mkdir(parents=True, exist_ok=True)
+            for component in (directory, *directory.parents):
+                info = component.lstat()
+                if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
+                    raise RoleRegistryError("Logical storage role path contains a symlink or non-directory.")
+            info = directory.lstat()
+            if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) & 0o022:
+                raise RoleRegistryError("Logical storage role directory ownership or permissions are unsafe.")
+        except RoleRegistryError:
+            raise
+        except OSError as exc:
+            raise RoleRegistryError("Logical storage role directory is unavailable.") from exc
 
     def _write(self, roles):
         directory = self.path.parent
         temporary = None
         try:
-            directory.mkdir(parents=True, exist_ok=True)
+            self._ensure_parent()
             if self.path.is_symlink():
                 raise RoleRegistryError("Refusing to replace a symbolic-link role registry.")
             fd, name = tempfile.mkstemp(prefix=".rbp-nas-roles-", suffix=".tmp", dir=directory)

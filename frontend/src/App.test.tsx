@@ -43,8 +43,8 @@ describe("NAS dashboard",()=>{
  it("shows empty state",async()=>{mockLoad([]);render(<App/>);expect(await screen.findByText("No partitions found")).toBeInTheDocument();});
  it("automatically refreshes drive inventory every 10 seconds", async () => {
   const callbacks: Array<() => void> = [];
-  vi.spyOn(window, "setInterval").mockImplementation(((handler: TimerHandler) => {
-   if (typeof handler === "function") callbacks.push(handler as () => void);
+  vi.spyOn(window, "setInterval").mockImplementation(((handler: TimerHandler, timeout?: number) => {
+   if (timeout === 10000 && typeof handler === "function") callbacks.push(handler as () => void);
    return 1 as unknown as ReturnType<typeof window.setInterval>;
   }) as typeof window.setInterval);
   const f = vi.fn()

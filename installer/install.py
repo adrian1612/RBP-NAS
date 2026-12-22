@@ -6,6 +6,7 @@ services. Those operations remain a separate, reviewed implementation phase.
 """
 import argparse
 import json
+import os
 import shutil
 import sys
 from pathlib import Path
@@ -15,8 +16,9 @@ if __package__ in {None, ""}:
     import identity
     import preflight
     import sudoers
+    import payload
 else:
-    from . import archive, identity, preflight, sudoers
+    from . import archive, identity, preflight, sudoers, payload
 
 
 CONFIRMATION_PHRASE = "INSTALL RBP-NAS"
@@ -125,6 +127,8 @@ def main(argv=None):
     parser.add_argument("--expected-commit")
     parser.add_argument("--stage-dir", default=str(DEFAULT_STAGE_ROOT / "pending"))
     parser.add_argument("--confirm", help=f"Required exact owner confirmation phrase: {CONFIRMATION_PHRASE}")
+    parser.add_argument("--install-core", action="store_true", help="Install static core files transactionally; does not install packages or activate services.")
+    parser.add_argument("--install-core-confirm", help="Required exact phrase: INSTALL RBP-NAS CORE FILES")
     args = parser.parse_args(argv)
     try:
         plan = build_install_plan(
@@ -136,9 +140,21 @@ def main(argv=None):
         if args.confirm is not None:
             result = stage_install(plan, args.archive, args.stage_dir, confirmation=args.confirm)
             print(json.dumps(result, indent=2))
+            if args.install_core:
+                if os.geteuid() != 0:
+                    raise InstallPlanError("--install-core must be run as root; no host files were installed.")
+                installed = payload.install_core_payload(
+                    result["package"]["staging_directory"],
+                    identity.resolve_service_identity(args.username),
+                    app_dir=args.app_dir,
+                    confirmation=args.install_core_confirm,
+                )
+                print(json.dumps(installed, indent=2))
+        elif args.install_core:
+            raise InstallPlanError("--install-core requires --confirm to stage the verified archive first.")
         else:
             print(f"\nNo files staged. Review the plan, then rerun with --confirm '{CONFIRMATION_PHRASE}'.")
-    except (InstallPlanError, archive.ArchiveError) as exc:
+    except (InstallPlanError, archive.ArchiveError, payload.PayloadInstallError) as exc:
         print(f"RBP-NAS installer stopped safely: {exc}", file=sys.stderr)
         return 1
     return 0

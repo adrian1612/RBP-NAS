@@ -52,7 +52,7 @@ def test_plan_is_read_only_and_lists_all_host_changes(tmp_path, monkeypatch):
     plan = install_module.build_install_plan(
         archive_path, checksum, preflight_report=report,
     )
-    assert plan["mode"] == "verified-staging-only"
+    assert plan["mode"] == "verified-install-plan"
     assert plan["identity"]["username"] == "admin"
     assert len(plan["planned_host_changes"]) >= 6
     assert not plan.get("activation_performed", False)
@@ -107,7 +107,7 @@ def test_existing_staging_destination_is_never_overwritten(tmp_path):
     destination.mkdir()
     with pytest.raises(install_module.InstallPlanError, match="new"):
         install_module.stage_install(
-            {"mode": "verified-staging-only"}, tmp_path / "unused",
+            {"mode": "verified-install-plan"}, tmp_path / "unused",
             destination, confirmation=install_module.CONFIRMATION_PHRASE,
         )
 

@@ -23,7 +23,7 @@ DEFAULT_ALLOWED_ROOTS = (
     Path("/etc/sudoers.d"),
 )
 JOURNAL_NAME = "transaction.json"
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 def _fsync_directory(path):
@@ -78,6 +78,28 @@ def _validate_target(target, allowed_roots):
             raise TransactionError("Existing target is not a regular file.")
     if not target.parent.is_dir():
         raise TransactionError("Target parent directory must already exist.")
+    return target
+
+
+def _validate_directory_target(target, allowed_roots):
+    target = Path(os.path.abspath(os.fspath(target)))
+    if not any(_is_within(target, root) and target != root for root in allowed_roots):
+        raise TransactionError("Directory target is outside the installer-managed path allowlist.")
+    for component in (target, *target.parents):
+        if component == Path("/"):
+            break
+        try:
+            info = component.lstat()
+        except FileNotFoundError:
+            continue
+        except OSError as exc:
+            raise TransactionError("Unable to inspect directory path safely.") from exc
+        if stat.S_ISLNK(info.st_mode):
+            raise TransactionError("Directory path contains a symbolic link.")
+        if component == target and not stat.S_ISDIR(info.st_mode):
+            raise TransactionError("Existing directory target is not a directory.")
+    if not target.parent.is_dir():
+        raise TransactionError("Directory parent must already exist.")
     return target
 
 
@@ -139,34 +161,50 @@ def _validate_recovery(directory, backup_root, allowed_roots, record):
     allowed_roots = tuple(Path(os.path.abspath(root)) for root in allowed_roots)
     validated = []
     for index, action in enumerate(record["actions"]):
-        if not isinstance(action, dict) or set(action) != {
-            "target", "backup", "created", "uid", "gid", "mode", "sha256"
-        }:
+        if not isinstance(action, dict):
             raise TransactionError("Transaction action schema is invalid.")
-        target = _validate_target(action["target"], allowed_roots)
-        if not isinstance(action["created"], bool):
-            raise TransactionError("Transaction action type is invalid.")
-        if action["created"]:
-            if any(action[key] is not None for key in ("backup", "uid", "gid", "mode", "sha256")):
-                raise TransactionError("Created-file action contains unexpected backup metadata.")
+        kind = action.get("kind")
+        if kind == "file":
+            if set(action) != {"kind", "target", "backup", "created", "uid", "gid", "mode", "sha256"}:
+                raise TransactionError("File transaction action schema is invalid.")
+            target = _validate_target(action["target"], allowed_roots)
+            if not isinstance(action["created"], bool):
+                raise TransactionError("File transaction action type is invalid.")
+            if action["created"]:
+                if any(action[key] is not None for key in ("backup", "uid", "gid", "mode", "sha256")):
+                    raise TransactionError("Created-file action contains unexpected backup metadata.")
+                backup = None
+            else:
+                expected_name = f"{index:04d}.backup"
+                if action["backup"] != expected_name:
+                    raise TransactionError("Backup reference is invalid.")
+                if (not isinstance(action["uid"], int) or not isinstance(action["gid"], int)
+                        or not isinstance(action["mode"], int) or not 0 <= action["mode"] <= 0o777
+                        or not isinstance(action["sha256"], str) or len(action["sha256"]) != 64):
+                    raise TransactionError("Backup metadata is invalid.")
+                backup = directory / expected_name
+                try:
+                    info = backup.lstat()
+                except OSError as exc:
+                    raise TransactionError("A required transaction backup is missing.") from exc
+                if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) & 0o077:
+                    raise TransactionError("Transaction backup permissions or type are unsafe.")
+                if _digest(backup) != action["sha256"]:
+                    raise TransactionError("Transaction backup checksum does not match.")
+        elif kind == "directory":
+            if set(action) != {"kind", "target", "created", "uid", "gid", "mode"}:
+                raise TransactionError("Directory transaction action schema is invalid.")
+            target = _validate_directory_target(action["target"], allowed_roots)
+            if action["created"] is not True:
+                raise TransactionError("Only newly created directories may be rolled back.")
+            if (not isinstance(action["mode"], int) or isinstance(action["mode"], bool)
+                    or not 0 <= action["mode"] <= 0o777
+                    or action["uid"] is not None and (not isinstance(action["uid"], int) or action["uid"] < 0)
+                    or action["gid"] is not None and (not isinstance(action["gid"], int) or action["gid"] < 0)):
+                raise TransactionError("Directory ownership or mode metadata is invalid.")
             backup = None
         else:
-            expected_name = f"{index:04d}.backup"
-            if action["backup"] != expected_name:
-                raise TransactionError("Backup reference is invalid.")
-            if (not isinstance(action["uid"], int) or not isinstance(action["gid"], int)
-                    or not isinstance(action["mode"], int) or not 0 <= action["mode"] <= 0o777
-                    or not isinstance(action["sha256"], str) or len(action["sha256"]) != 64):
-                raise TransactionError("Backup metadata is invalid.")
-            backup = directory / expected_name
-            try:
-                info = backup.lstat()
-            except OSError as exc:
-                raise TransactionError("A required transaction backup is missing.") from exc
-            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) & 0o077:
-                raise TransactionError("Transaction backup permissions or type are unsafe.")
-            if _digest(backup) != action["sha256"]:
-                raise TransactionError("Transaction backup checksum does not match.")
+            raise TransactionError("Unknown transaction action kind.")
         validated.append((target, backup, action))
     return validated
 
@@ -186,7 +224,16 @@ def recover_transaction(backup_dir, *, backup_root, allowed_roots=DEFAULT_ALLOWE
     restored = 0
     for target, backup, action in reversed(actions):
         try:
-            if action["created"]:
+            if action["kind"] == "directory":
+                try:
+                    info = target.lstat()
+                except FileNotFoundError:
+                    continue
+                if not stat.S_ISDIR(info.st_mode) or stat.S_ISLNK(info.st_mode):
+                    raise TransactionError("Created directory was replaced by a non-directory.")
+                target.rmdir()
+                _fsync_directory(target.parent)
+            elif action["created"]:
                 try:
                     info = target.lstat()
                 except FileNotFoundError:
@@ -263,7 +310,7 @@ class FileTransaction:
             os.chmod(backup, 0o600)
             _fsync_directory(self.backup_dir)
         action = {
-            "target": str(target), "backup": backup_name,
+            "kind": "file", "target": str(target), "backup": backup_name,
             "created": not existing,
             "uid": info.st_uid if existing else None,
             "gid": info.st_gid if existing else None,
@@ -296,6 +343,39 @@ class FileTransaction:
             raise TransactionError("File replacement failed; durable rollback is available.") from exc
         return {"target": str(target), "created": not existing,
                 "backup": str(backup) if backup else None}
+
+    def create_directory(self, target, *, mode=0o755, uid=None, gid=None):
+        """Create one directory; rollback removes it only if it remains empty."""
+        if self._closed or not self._entered:
+            raise TransactionError("Transaction is not active.")
+        if not isinstance(mode, int) or isinstance(mode, bool) or not 0 <= mode <= 0o777:
+            raise TransactionError("Directory mode must be a permission mode from 0000 to 0777.")
+        if uid is not None and (not isinstance(uid, int) or uid < 0):
+            raise TransactionError("Directory UID is invalid.")
+        if gid is not None and (not isinstance(gid, int) or gid < 0):
+            raise TransactionError("Directory GID is invalid.")
+        target = _validate_directory_target(target, self.allowed_roots)
+        try:
+            info = target.lstat()
+        except FileNotFoundError:
+            info = None
+        if info is not None:
+            if not stat.S_ISDIR(info.st_mode) or stat.S_ISLNK(info.st_mode):
+                raise TransactionError("Existing directory path is not a real directory.")
+            return {"target": str(target), "created": False}
+        action = {"kind": "directory", "target": str(target), "created": True,
+                  "uid": uid, "gid": gid, "mode": mode}
+        self._actions.append(action)
+        _atomic_json(self.backup_dir, self._record())
+        try:
+            target.mkdir(mode=mode)
+            if uid is not None or gid is not None:
+                os.chown(target, -1 if uid is None else uid, -1 if gid is None else gid)
+            os.chmod(target, mode)
+            _fsync_directory(target.parent)
+        except Exception as exc:
+            raise TransactionError("Directory creation failed; durable rollback is available.") from exc
+        return {"target": str(target), "created": True}
 
     @staticmethod
     def _restore(target, backup, uid=None, gid=None, mode=None):

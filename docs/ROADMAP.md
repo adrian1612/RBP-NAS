@@ -164,3 +164,10 @@ Before describing RBP-NAS as ready for other Raspberry Pi owners, verify the ful
 
 
 Installer progress: checksum-verified archive staging and durable write-ahead file transactions plus rollback-safe creation of empty directories are implemented with validated, retryable crash recovery and regression tests. The actual host installer remains unimplemented; package operations, systemd/sudoers activation, explicit owner confirmation, and post-install verification remain required. Read-only candidate validators and a fixed helper-only sudoers policy generator are implemented; real-host authorization verification remains outstanding.
+
+
+### Installer coordinator progress
+
+- Implemented: `installer/install.py` performs read-only preflight, resolves the selected existing account, verifies the deployment archive, renders the systemd/identity/sudoers candidates, and prints a host-change plan.
+- Implemented: exact owner confirmation gates isolated package extraction and candidate rendering. This creates staging files only; it does not alter live host paths or activate services.
+- Not implemented: transactional installation into final paths, live candidate validation, package operations, sudoers/systemd activation, service health checks, or automatic rollback across activation. A staged package is not an installation.

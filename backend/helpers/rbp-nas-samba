@@ -8,6 +8,7 @@ import errno
 import hashlib
 import json
 import os
+import pwd
 import re
 import shutil
 import subprocess
@@ -18,6 +19,9 @@ from pathlib import Path
 CONFIG = Path("/etc/samba/smb.conf")
 BACKUP = Path("/etc/samba/smb.conf.rbp-nas.bak")
 MOUNT_ROOT = Path("/mnt/rbp-nas")
+IDENTITY_CONFIG = Path("/etc/rbp-nas/identity.json")
+DEFAULT_SERVICE_USER = "admin"
+USERNAME_RE = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.-]{0,31}$")
 UUID_RE = re.compile(r"^[A-Fa-f0-9-]{4,128}$")
 BEGIN = "# BEGIN RBP-NAS MANAGED SHARES"
@@ -26,6 +30,34 @@ END = "# END RBP-NAS MANAGED SHARES"
 
 class Refusal(Exception):
     pass
+
+
+def service_username():
+    """Resolve Samba identity from root-controlled config, never request data."""
+    username = DEFAULT_SERVICE_USER
+    try:
+        if IDENTITY_CONFIG.is_symlink():
+            raise Refusal("RBP-NAS identity configuration must not be a symlink.")
+        metadata = IDENTITY_CONFIG.stat()
+        if metadata.st_uid != 0 or metadata.st_mode & 0o022:
+            raise Refusal("RBP-NAS identity configuration must be root-owned and not group/world-writable.")
+        payload = json.loads(IDENTITY_CONFIG.read_text(encoding="utf-8"))
+        if not isinstance(payload, dict) or set(payload) != {"username"}:
+            raise Refusal("RBP-NAS identity configuration has an invalid format.")
+        username = payload.get("username")
+    except FileNotFoundError:
+        # Backward-compatible default for the existing manual admin deployment.
+        pass
+    except (OSError, UnicodeError, ValueError) as exc:
+        raise Refusal("Unable to read RBP-NAS identity configuration.") from exc
+
+    if not isinstance(username, str) or not USERNAME_RE.fullmatch(username):
+        raise Refusal("Configured RBP-NAS Linux account name is invalid.")
+    try:
+        pwd.getpwnam(username)
+    except KeyError as exc:
+        raise Refusal("Configured RBP-NAS Linux account does not exist.") from exc
+    return username
 
 
 def run(command, timeout=20):
@@ -98,7 +130,7 @@ def extract_block(content):
     return content[:start].rstrip() + "\n", content[start + len(BEGIN):end - len(END)].strip("\n")
 
 
-def render_share(uuid, name, target):
+def render_share(uuid, name, target, username):
     section = share_section(uuid)
     return (
         f"[{section}]\n"
@@ -108,7 +140,7 @@ def render_share(uuid, name, target):
         "   preexec close = yes\n"
         "   browseable = yes\n"
         "   read only = no\n"
-        "   valid users = admin\n"
+        f"   valid users = {username}\n"
         "   create mask = 0664\n"
         "   directory mask = 0775\n"
     )
@@ -217,7 +249,8 @@ def main(argv):
         if f"[{section}]" in base:
             raise Refusal("A Samba share with this generated name already exists.")
         new_managed = managed.rstrip()
-        new_managed = (new_managed + "\n\n" if new_managed else "") + render_share(uuid, name, target).rstrip()
+        username = service_username()
+        new_managed = (new_managed + "\n\n" if new_managed else "") + render_share(uuid, name, target, username).rstrip()
         updated = base.rstrip() + "\n\n" + BEGIN + "\n" + new_managed + "\n" + END + "\n"
     else:
         if not present:

@@ -247,3 +247,24 @@ sudo python3 installer/packages.py --install --confirm 'INSTALL RBP-NAS OS PRERE
 ```
 
 The command installs only missing packages using `apt-get install --no-upgrade --no-remove --no-install-recommends`. It never runs `apt-get upgrade`, removes packages, installs optional integrations, or edits Samba/Syncthing/Tailscale/PiGallery2 configuration. It does not automatically refresh apt indexes; if package metadata is stale, it stops and the owner can separately decide whether to run `sudo apt-get update`. Read-only preflight checks package state and blocks the installation plan while any prerequisite is missing.
+
+
+## 21. Explicit service activation
+
+Service activation is a separate, root-only phase gated by the exact confirmation phrase `ACTIVATE RBP-NAS SERVICES`. The CLI requires the verified archive staging, core payload, runtime, and inactive configuration phases in the same invocation before it accepts `--activate`.
+
+- Re-checks the installed systemd unit and private sudoers candidate, verifies file type/owner/mode, validates the unit and policy again, and requires the candidate text to exactly match the fixed helper-only policy rendered for the selected account.
+- Refuses an existing `/etc/sudoers.d/rbp-nas` rather than overwriting it. Publishes the policy and updates only `NAS_HOST` in the root-controlled runtime environment using one durable transaction. Existing secrets and unrelated environment entries are preserved.
+- Validates the live sudoers file with `visudo -cf`, then checks the seven documented helper command forms using `sudo -l -U`; this verifies the expected grants but does not audit unrelated sudo rules that may already exist for the account.
+- Runs `systemctl daemon-reload`, `systemctl enable --now rbp-nas.service`, verifies `is-active`, and checks the local `/api/health` endpoint with a bounded timeout.
+- On failure, attempts `systemctl disable --now` and daemon reload before rolling back the environment and newly published sudoers policy. If service cleanup fails, the transaction is deliberately left unrolled-back with its journal for operator recovery; it does not falsely report a clean rollback.
+- The service remains loopback-only by default (`127.0.0.1`). An owner may explicitly select a specific private LAN IP with `--listen-address`; wildcard and public addresses are rejected. Health verification targets the selected bind address. This is plain HTTP and is intended only for a trusted LAN; do not expose it to the public internet.
+- The already installed systemd unit is retained as an inactive installation artifact if activation fails. This allows a corrected activation attempt without deleting installer-owned files. The service is stopped/disabled and the sudoers/environment transaction is rolled back when cleanup succeeds.
+
+Example final phase flags (only after reviewing the installation plan and choosing the intended LAN address):
+
+```sh
+sudo python3 installer/install.py --archive ./rbp-nas.tar.gz --confirm 'INSTALL RBP-NAS' --install-core --install-core-confirm 'INSTALL RBP-NAS CORE FILES' --provision-runtime --runtime-confirm 'PROVISION RBP-NAS PYTHON RUNTIME' --install-config --config-confirm 'INSTALL RBP-NAS CONFIGURATION' --activate --activation-confirm 'ACTIVATE RBP-NAS SERVICES' --listen-address 192.168.1.20
+```
+
+The command above is documentation only; no live host activation has been run by CI. The private LAN address must actually be assigned to the target host. The default `--listen-address 127.0.0.1` intentionally keeps the service inaccessible from other machines until the owner explicitly opts in.

@@ -111,8 +111,6 @@ def install_core_payload(package_root, service_identity, *, confirmation,
     if not all(path.is_absolute() and path == Path(os.path.abspath(path))
                for path in (config_dir, libexec_dir, backup_root)):
         raise PayloadInstallError("Installer directories must be normalized absolute paths.")
-    if app_dir.exists() or app_dir.is_symlink():
-        raise PayloadInstallError("Application destination already exists; refusing to merge or overwrite it.")
     _safe_directory(app_dir.parent, required_owner=os.geteuid())
     _safe_directory(config_dir.parent, required_owner=os.geteuid())
     _safe_directory(libexec_dir, required_owner=os.geteuid())
@@ -123,16 +121,6 @@ def install_core_payload(package_root, service_identity, *, confirmation,
     helper_sources = {name: Path(package_root) / "backend/helpers" / name for name in HELPER_NAMES}
     identity_target = config_dir / "identity.json"
     install_manifest_target = config_dir / MANIFEST_NAME
-    collisions = [path for path in (
-        *(libexec_dir / name for name in HELPER_NAMES),
-        identity_target, install_manifest_target,
-    ) if path.exists() or path.is_symlink()]
-    if collisions:
-        raise PayloadInstallError(
-            "Installer-owned destination already exists; no files were changed: "
-            + ", ".join(str(path) for path in collisions)
-        )
-
     file_records = []
     for relative in files:
         source = Path(package_root) / relative
@@ -164,7 +152,59 @@ def install_core_payload(package_root, service_identity, *, confirmation,
     }
     install_manifest_content = (json.dumps(install_manifest, indent=2, sort_keys=True) + "\n").encode("utf-8")
 
-    allowed_roots = tuple(dict.fromkeys((app_dir.parent, config_dir.parent, libexec_dir.parent)))
+    # A complete, byte-for-byte matching installation is a safe no-op.
+    expected_files = {Path(item["path"]): item for item in file_records}
+    expected_directories = [app_dir, *(app_dir / relative for relative in directories)]
+    destinations = [app_dir, config_dir, identity_target, install_manifest_target,
+                    *(libexec_dir / name for name in HELPER_NAMES)]
+    any_present = any(path.exists() or path.is_symlink() for path in destinations)
+    if any_present:
+        required = [app_dir, config_dir, identity_target, install_manifest_target,
+                    *(libexec_dir / name for name in HELPER_NAMES)]
+        missing = [str(path) for path in required if not path.exists() or path.is_symlink()]
+        if missing:
+            raise PayloadInstallError(
+                "Existing installation is incomplete or mixed with pre-existing files; refusing to repair or overwrite: "
+                + ", ".join(missing)
+            )
+        _safe_directory(app_dir, required_owner=os.geteuid())
+        _safe_directory(config_dir, required_owner=os.geteuid())
+        if stat.S_IMODE(app_dir.stat().st_mode) != 0o755 or stat.S_IMODE(config_dir.stat().st_mode) != 0o750:
+            raise PayloadInstallError("Existing installation directory modes differ from the installer manifest.")
+        try:
+            current_manifest = json.loads(install_manifest_target.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+            raise PayloadInstallError("Existing install manifest is invalid; no files were changed.") from exc
+        if current_manifest != install_manifest:
+            raise PayloadInstallError(
+                "An installation already exists but its release, account, or file manifest differs; "
+                "automatic upgrades/adoption are not supported."
+            )
+        if identity_target.read_bytes() != identity_content:
+            raise PayloadInstallError("Existing trusted identity configuration differs; refusing to overwrite it.")
+        for directory in expected_directories:
+            _safe_directory(directory, required_owner=os.geteuid())
+        for target, record in expected_files.items():
+            try:
+                info = target.lstat()
+            except OSError as exc:
+                raise PayloadInstallError(f"Installed file is missing: {target}") from exc
+            if (not stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode)
+                    or info.st_uid != os.geteuid()
+                    or stat.S_IMODE(info.st_mode) != record["mode"]
+                    or hashlib.sha256(target.read_bytes()).hexdigest() != record["sha256"]):
+                raise PayloadInstallError(
+                    f"Installed file differs from the verified release; refusing automatic repair: {target}"
+                )
+        return {
+            "state": "core-files-already-current",
+            "app_dir": str(app_dir), "config_dir": str(config_dir),
+            "libexec_dir": str(libexec_dir), "file_count": len(file_records),
+            "host_modified": False, "service_activation": "not performed",
+            "sudoers_activation": "not performed", "packages_installed": False,
+        }
+
+    allowed_roots = tuple(dict.fromkeys((app_dir, config_dir, libexec_dir)))
     try:
         with FileTransaction(backup_root, allowed_roots=allowed_roots) as transaction:
             transaction.create_directory(app_dir, mode=0o755)

@@ -49,3 +49,74 @@ def test_role_mount_refuses_symlinked_role_parent(tmp_path, monkeypatch):
     monkeypatch.setattr(helper, "ROLE_ROOT", role_root)
     with pytest.raises(helper.Refusal, match="symlink"):
         helper.role_target("family-photos")
+
+
+def test_role_mount_binds_only_after_backing_verification_and_is_idempotent(tmp_path, monkeypatch, capsys):
+    target = tmp_path / "family-photos"
+    target.mkdir()
+    mounted = {"value": False}
+    monkeypatch.setattr(helper, "role_target", lambda role_id: target)
+    monkeypatch.setattr(helper, "role_backing", lambda uuid, filesystem, parts: (Path("/backing/Photos"), "8:17", "/dev/sdb1"))
+
+    def host_run(command):
+        if command[0] == "findmnt" and "MAJ:MIN,SOURCE" in command:
+            return type("Result", (), {"stdout": "8:17 /dev/sdb1\n"})()
+        if command[0] == "findmnt":
+            return type("Result", (), {"stdout": str(target) + "\n" if mounted["value"] else ""})()
+        if command[0] == "mount":
+            assert command == ["mount", "--bind", "/backing/Photos", str(target)]
+            mounted["value"] = True
+            return type("Result", (), {"stdout": ""})()
+        raise AssertionError(command)
+
+    monkeypatch.setattr(helper, "host_run", host_run)
+    helper.role_mount("family-photos", "EA7E8D247E8CEB21", "ntfs", "Photos")
+    assert mounted["value"] is True
+    assert capsys.readouterr().out.strip() == "mounted"
+
+    helper.role_mount("family-photos", "EA7E8D247E8CEB21", "ntfs", "Photos")
+    assert capsys.readouterr().out.strip() == "already-mounted"
+
+
+def test_role_unmount_uses_normal_umount_and_preserves_mode_zero_target(tmp_path, monkeypatch, capsys):
+    target = tmp_path / "family-photos"
+    target.mkdir()
+    target.chmod(0)
+    mounted = {"value": True}
+    monkeypatch.setattr(helper, "role_target", lambda role_id: target)
+    monkeypatch.setattr(helper, "role_backing", lambda uuid, filesystem, parts: (Path("/backing/Photos"), "8:17", "/dev/sdb1"))
+
+    def host_run(command):
+        if command[0] == "findmnt" and "MAJ:MIN,SOURCE" in command:
+            return type("Result", (), {"stdout": "8:17 /dev/sdb1\n"})()
+        if command[0] == "findmnt":
+            return type("Result", (), {"stdout": str(target) + "\n" if mounted["value"] else ""})()
+        if command[0] == "umount":
+            assert command == ["umount", "--", str(target)]
+            mounted["value"] = False
+            return type("Result", (), {"stdout": ""})()
+        raise AssertionError(command)
+
+    monkeypatch.setattr(helper, "host_run", host_run)
+    helper.role_unmount("family-photos", "EA7E8D247E8CEB21", "ntfs", "Photos")
+    assert mounted["value"] is False
+    assert target.stat().st_mode & 0o777 == 0
+    assert capsys.readouterr().out.strip() == "unmounted"
+
+
+def test_role_unmount_refuses_wrong_device_identity(tmp_path, monkeypatch):
+    target = tmp_path / "family-photos"
+    target.mkdir()
+    target.chmod(0)
+    monkeypatch.setattr(helper, "role_target", lambda role_id: target)
+    monkeypatch.setattr(helper, "role_backing", lambda uuid, filesystem, parts: (Path("/backing/Photos"), "8:17", "/dev/sdb1"))
+    calls = []
+
+    def host_run(command):
+        calls.append(command)
+        return type("Result", (), {"stdout": "8:18 /dev/sdc1\n"})()
+
+    monkeypatch.setattr(helper, "host_run", host_run)
+    with pytest.raises(helper.Refusal, match="identity"):
+        helper.role_unmount("family-photos", "EA7E8D247E8CEB21", "ntfs", "Photos")
+    assert not any(command[0] == "umount" for command in calls)

@@ -178,16 +178,19 @@ def collect_preflight(
         output = command_fn([ss, "-H", "-ltn"])
         if output and output.returncode == 0:
             listening_ports = parse_listening_ports(output.stdout)
-    if DASHBOARD_PORT in listening_ports:
-        state = command_fn(["systemctl", "is-active", "rbp-nas.service"])
-        if state and state.returncode == 0 and state.stdout.strip() == "active":
-            checks.append(result("dashboard_port", "Dashboard port", "warn", f"Port {DASHBOARD_PORT} is already used by the active RBP-NAS service; an installer rerun must preserve and update it safely.", blocking=False))
+    port_scan = command_fn([ss, "-H", "-ltn"]) if ss else None
+    if port_scan and port_scan.returncode == 0:
+        listening_ports = parse_listening_ports(port_scan.stdout)
+        if DASHBOARD_PORT in listening_ports:
+            state = command_fn(["systemctl", "is-active", "rbp-nas.service"])
+            if state and state.returncode == 0 and state.stdout.strip() == "active":
+                checks.append(result("dashboard_port", "Dashboard port", "warn", f"Port {DASHBOARD_PORT} is already used by the active RBP-NAS service; an installer rerun must preserve and update it safely.", blocking=False))
+            else:
+                checks.append(result("dashboard_port", "Dashboard port", "fail", f"TCP port {DASHBOARD_PORT} is already in use by another process. Resolve the conflict before installation."))
         else:
-            checks.append(result("dashboard_port", "Dashboard port", "fail", f"TCP port {DASHBOARD_PORT} is already in use by another process. Resolve the conflict before installation."))
-    elif ss:
-        checks.append(result("dashboard_port", "Dashboard port", "pass", f"TCP port {DASHBOARD_PORT} is available."))
+            checks.append(result("dashboard_port", "Dashboard port", "pass", f"TCP port {DASHBOARD_PORT} is available."))
     else:
-        checks.append(result("dashboard_port", "Dashboard port", "warn", "The ss utility is unavailable; dashboard port availability could not be verified.", blocking=False))
+        checks.append(result("dashboard_port", "Dashboard port", "warn", "TCP listener inspection is unavailable; dashboard port availability could not be verified.", blocking=False))
 
     detected_services = []
     active_units = command_fn(["systemctl", "list-units", "--type=service", "--state=active", "--no-legend"])
@@ -196,10 +199,26 @@ def collect_preflight(
             fields = line.split()
             if fields and any(fields[0].startswith(pattern) for pattern in KNOWN_SERVICE_PATTERNS):
                 detected_services.append(fields[0])
-    if detected_services:
-        checks.append(result("existing_services", "Existing services", "warn", "Active services detected (adoption candidates; no configuration will be changed during preflight): " + ", ".join(detected_services), blocking=False))
+        if detected_services:
+            checks.append(result("existing_services", "Existing services", "warn", "Active services detected (adoption candidates; no configuration will be changed during preflight): " + ", ".join(detected_services), blocking=False))
+        else:
+            checks.append(result("existing_services", "Existing services", "pass", "No known optional service units were detected as active."))
     else:
-        checks.append(result("existing_services", "Existing services", "pass", "No known optional service units were detected as active."))
+        checks.append(result("existing_services", "Existing services", "warn", "Unable to inspect active systemd services; existing services must be reviewed before installation.", blocking=False))
+
+    mount_scan = command_fn(["findmnt", "--noheadings", "--raw", "--output", "SOURCE,TARGET,FSTYPE"])
+    if mount_scan and mount_scan.returncode == 0:
+        mounted_data = []
+        for line in mount_scan.stdout.splitlines():
+            fields = line.split(None, 2)
+            if len(fields) >= 2 and (fields[0].startswith("/dev/") or fields[0].startswith("UUID=")):
+                mounted_data.append(f"{fields[1]} ({fields[0]})")
+        if mounted_data:
+            checks.append(result("existing_mounts", "Existing data mounts", "warn", "Mounted block devices were found; they are informational only and will not be modified: " + "; ".join(mounted_data[:10]), blocking=False))
+        else:
+            checks.append(result("existing_mounts", "Existing data mounts", "pass", "No mounted block-device data volumes were reported."))
+    else:
+        checks.append(result("existing_mounts", "Existing data mounts", "warn", "Unable to inspect current mounts; do not proceed until existing storage has been reviewed.", blocking=False))
 
     blocking = [item for item in checks if item["blocking"]]
     return {

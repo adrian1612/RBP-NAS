@@ -9,7 +9,7 @@ from app import create_app
 def test_first_run_setup_persists_salted_hash_and_authenticates(tmp_path):
     auth_file = tmp_path / "state" / "auth.json"
     auth_file.parent.mkdir(mode=0o750)
-    app = create_app(config={
+    app = create_app(drive_provider=lambda: [], config={
         "TESTING": True, "SECRET_KEY": "test-secret",
         "NAS_ADMIN_PASSWORD": None, "NAS_AUTH_FILE": str(auth_file),
     })

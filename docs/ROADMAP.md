@@ -21,6 +21,21 @@ Implemented on `main`:
 
 This is a working storage-management foundation. It is not yet the complete NAS platform or an all-in-one installer.
 
+## Immediate priority — Installer portability foundation
+
+Before implementing the full service integrations, make the existing core installable on a clean supported Pi. The implementation contract and upstream references are recorded in [INSTALLER-DESIGN.md](INSTALLER-DESIGN.md).
+
+Required sequence:
+
+1. Remove assumptions that the Linux account is named `admin`, that its UID/GID are 1000, or that the checkout lives under `/home/admin/apps`. Define the application identity separately from human Samba access identities.
+2. Add a read-only preflight command with tests for OS/version, architecture, systemd, memory, free space, network, package manager, and conflicting services/ports.
+3. Add an idempotent core installer with backups, ownership tracking, secret-safe configuration, fixed helper installation, systemd setup, and post-install verification.
+4. Add first-run state and a browser setup wizard.
+5. Add integrations incrementally; installing the core must not require every optional service.
+
+The installer must not automatically adopt, mount, format, or modify an attached drive. It must detect existing services and offer an explicit adoption path. PiGallery2 remains optional until its deployment model and resource budget are proven for each supported target.
+
+
 ## Phase 1 — Logical storage roles
 
 **Goal:** decouple service paths from physical drive names and UUIDs.

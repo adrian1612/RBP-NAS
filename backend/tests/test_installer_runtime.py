@@ -81,12 +81,48 @@ def test_runtime_provisions_as_selected_user_and_records_manifest(tmp_path, monk
 def test_existing_runtime_is_never_overwritten(tmp_path, monkeypatch):
     app, backend, config, backup = setup_runtime_tree(tmp_path)
     (backend / ".venv").mkdir()
-    with pytest.raises(runtime.RuntimeProvisionError, match="already exists"):
+    with pytest.raises(runtime.RuntimeProvisionError, match="partial or contains symlinks"):
         runtime.provision_runtime(
             service_identity(), app_dir=app, config_dir=config, state_dir=backup.parent / "rbp-nas", backup_root=backup,
         )
     assert not (config / "runtime-manifest.json").exists()
     assert not (config / "rbp-nas.env").exists()
+
+
+def test_identical_runtime_rerun_verifies_and_does_not_rotate_secrets(tmp_path, monkeypatch):
+    app, backend, config, backup = setup_runtime_tree(tmp_path)
+    state_dir = backup.parent / "rbp-nas"
+    mock_runtime_commands(monkeypatch)
+    first = runtime.provision_runtime(
+        service_identity(), app_dir=app, config_dir=config, state_dir=state_dir, backup_root=backup,
+    )
+    secret_before = (config / "rbp-nas.env").read_text()
+    calls = mock_runtime_commands(monkeypatch)
+    second = runtime.provision_runtime(
+        service_identity(), app_dir=app, config_dir=config, state_dir=state_dir, backup_root=backup,
+    )
+    assert first["state"] == "runtime-provisioned"
+    assert second["state"] == "runtime-already-current"
+    assert second["host_modified"] is False
+    assert (config / "rbp-nas.env").read_text() == secret_before
+    assert len(calls) == 2
+    assert all("pip" in call for call in calls)
+
+
+def test_runtime_rerun_refuses_changed_requirements_without_mutation(tmp_path, monkeypatch):
+    app, backend, config, backup = setup_runtime_tree(tmp_path)
+    state_dir = backup.parent / "rbp-nas"
+    mock_runtime_commands(monkeypatch)
+    runtime.provision_runtime(
+        service_identity(), app_dir=app, config_dir=config, state_dir=state_dir, backup_root=backup,
+    )
+    env_before = (config / "rbp-nas.env").read_bytes()
+    (backend / "requirements.txt").write_text("Flask==0.1\n")
+    with pytest.raises(runtime.RuntimeProvisionError, match="dependency set"):
+        runtime.provision_runtime(
+            service_identity(), app_dir=app, config_dir=config, state_dir=state_dir, backup_root=backup,
+        )
+    assert (config / "rbp-nas.env").read_bytes() == env_before
 
 
 def test_pip_failure_cleans_only_private_staging_runtime(tmp_path, monkeypatch):

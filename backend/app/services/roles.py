@@ -16,7 +16,7 @@ from .registry import validate_friendly_name
 
 SCHEMA_VERSION = 1
 ROLE_ID_PATTERN = re.compile(r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$")
-DATASET_SEGMENT_PATTERN = re.compile(r"^[A-Za-z0-9 _.-]{1,64}$")
+DATASET_SEGMENT_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.-]{0,63}$")
 FILESYSTEMS = {"ntfs", "exfat", "vfat", "ext4"}
 
 

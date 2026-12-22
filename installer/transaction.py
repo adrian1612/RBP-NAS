@@ -124,7 +124,7 @@ class FileTransaction:
             except OSError:
                 pass
             if backup is not None:
-                self._restore(target, backup, info.st_uid, info.st_gid)
+                self._restore(target, backup, info.st_uid, info.st_gid, stat.S_IMODE(info.st_mode))
             elif target.exists():
                 target.unlink()
             raise TransactionError("Atomic file replacement failed; prior state was restored.") from exc
@@ -135,11 +135,12 @@ class FileTransaction:
             "created": not existing,
             "uid": info.st_uid if existing else None,
             "gid": info.st_gid if existing else None,
+            "mode": stat.S_IMODE(info.st_mode) if existing else None,
         })
         return {"target": str(target), "created": not existing, "backup": str(backup) if backup else None}
 
     @staticmethod
-    def _restore(target, backup, uid=None, gid=None):
+    def _restore(target, backup, uid=None, gid=None, mode=None):
         fd, temporary_name = tempfile.mkstemp(prefix=".rbp-nas-restore-", dir=target.parent)
         temporary = Path(temporary_name)
         try:
@@ -148,6 +149,8 @@ class FileTransaction:
                 output.flush()
                 os.fsync(output.fileno())
             shutil.copystat(backup, temporary, follow_symlinks=False)
+            if mode is not None:
+                os.chmod(temporary, mode)
             if uid is not None and gid is not None:
                 current = temporary.stat()
                 if (current.st_uid, current.st_gid) != (uid, gid):
@@ -173,7 +176,7 @@ class FileTransaction:
                         target.unlink()
                         _fsync_directory(target.parent)
                 else:
-                    self._restore(target, Path(action["backup"]), action.get("uid"), action.get("gid"))
+                    self._restore(target, Path(action["backup"]), action.get("uid"), action.get("gid"), action.get("mode"))
             except OSError as exc:
                 errors.append(f"{target}: {exc.__class__.__name__}")
         self._closed = True

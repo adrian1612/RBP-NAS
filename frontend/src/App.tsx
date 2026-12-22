@@ -235,6 +235,16 @@ export default function App() {
           <div><p className="text-xs text-slate-500">Load average</p><p className="mt-1 text-lg font-semibold">{systemMetrics?.load_average ? systemMetrics.load_average[0].toFixed(2) : "Unavailable"}</p><p className="text-xs text-slate-500">1 minute</p></div>
         </div>
         {systemError && <p className="mt-3 text-xs text-amber-700">Unable to retrieve system metrics. The storage manager may still be available.</p>}
+        <div className="mt-4 border-t border-slate-100 pt-3">
+          <p className="text-xs font-medium text-slate-600">Power / voltage</p>
+          {!systemMetrics?.power?.available ? <p className="mt-1 text-sm text-slate-500">Unavailable (vcgencmd not detected)</p> :
+            <div className="mt-1 flex flex-wrap gap-x-5 gap-y-1 text-sm">
+              <span>Undervoltage now: <strong>{systemMetrics.power.undervoltage_now ? "Yes" : "No"}</strong></span>
+              <span>Undervoltage since boot: <strong>{systemMetrics.power.undervoltage_occurred ? "Yes" : "No"}</strong></span>
+              <span>Throttling now: <strong>{systemMetrics.power.throttling_now || systemMetrics.power.frequency_capped_now || systemMetrics.power.soft_temp_limit_now ? "Yes" : "No"}</strong></span>
+              <span>Throttling since boot: <strong>{systemMetrics.power.throttling_occurred || systemMetrics.power.frequency_capped_occurred || systemMetrics.power.soft_temp_limit_occurred ? "Yes" : "No"}</strong></span>
+            </div>}
+        </div>
         {!!systemMetrics?.warnings?.length && <ul className="mt-3 space-y-1 text-xs text-amber-700">{systemMetrics.warnings.map(warning=><li key={warning}>• {warning}</li>)}</ul>}
       </section>
       {loading ? <p role="status" className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">Scanning connected drives…</p> :

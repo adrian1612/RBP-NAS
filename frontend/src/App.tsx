@@ -83,10 +83,17 @@ export default function App() {
   }
 
   async function logout() {
+    setError("");
     try {
-      await fetch("/api/logout", {method:"POST", headers:{"X-CSRF-Token":csrfToken}});
-    } finally {
-      setAuthenticated(false); setDrives([]); setRegistrations([]); setNotice(""); setError("");
+      const response = await fetch("/api/logout", {method:"POST", headers:{"X-CSRF-Token":csrfToken}});
+      if (response.status === 401) {
+        setAuthenticated(false); setDrives([]); setRegistrations([]); setNotice("");
+        return;
+      }
+      if (!response.ok) throw new Error("Unable to sign out. Please try again.");
+      setAuthenticated(false); setDrives([]); setRegistrations([]); setNotice("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to sign out. Please try again.");
     }
   }
 

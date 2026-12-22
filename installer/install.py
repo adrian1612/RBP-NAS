@@ -142,7 +142,7 @@ def main(argv=None):
     parser.add_argument("--install-config", action="store_true", help="Install and validate inactive systemd/sudoers candidates.")
     parser.add_argument("--activate", action="store_true", help="Publish the restricted sudo policy and activate the service after all install phases.")
     parser.add_argument("--activation-confirm", help="Required exact phrase: ACTIVATE RBP-NAS SERVICES")
-    parser.add_argument("--listen-address", default="127.0.0.1", help="Loopback by default; optionally bind to a specific private LAN IP.")
+    parser.add_argument("--listen-address", default="127.0.0.1", help="Loopback by default; optionally bind to a specific private LAN or Tailscale interface IP.")
     parser.add_argument("--config-confirm", help="Required exact phrase: INSTALL RBP-NAS CONFIGURATION")
     args = parser.parse_args(argv)
     try:

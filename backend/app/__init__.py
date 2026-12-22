@@ -47,7 +47,7 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
     configured_registry_path = registry_path or os.environ.get("NAS_REGISTRY_PATH")
     registry = DriveRegistry(configured_registry_path or os.path.join(app.instance_path, "registrations.json"))
     configured_role_registry_path = role_registry_path or os.environ.get("NAS_ROLE_REGISTRY_PATH")
-    role_registry = StorageRoleRegistry(configured_role_registry_path or os.path.join(app.instance_path, "storage-roles.json"))
+    role_registry = StorageRoleRegistry(configured_role_registry_path or str(Path(configured_registry_path or os.path.join(app.instance_path, "registrations.json")).with_name("storage-roles.json")))
     allowed_filesystems = {"ntfs", "exfat", "vfat", "ext4"}
 
     def run_storage_helper(operation, uuid, filesystem, name):

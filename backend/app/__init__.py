@@ -1,3 +1,4 @@
+import hashlib
 import hmac
 import os
 import secrets
@@ -17,13 +18,15 @@ from .services.registry import (
 )
 
 
-def create_app(drive_provider=None, registry_path=None, config=None, storage_runner=None):
+def create_app(drive_provider=None, registry_path=None, config=None, storage_runner=None, samba_runner=None):
     app = Flask(__name__, static_folder=None)
     repository_root = Path(__file__).resolve().parents[2]
     app.config.update(
         SECRET_KEY=os.environ.get("NAS_SECRET_KEY") or secrets.token_hex(32),
         NAS_FRONTEND_DIST=os.environ.get("NAS_FRONTEND_DIST", str(repository_root / "frontend" / "dist")),
         NAS_STORAGE_HELPER=os.environ.get("NAS_STORAGE_HELPER", "/usr/local/libexec/rbp-nas-storage"),
+        NAS_SAMBA_HELPER=os.environ.get("NAS_SAMBA_HELPER", "/usr/local/libexec/rbp-nas-samba"),
+        NAS_SAMBA_CONFIG=os.environ.get("NAS_SAMBA_CONFIG", "/etc/samba/smb.conf"),
         NAS_ADMIN_PASSWORD=os.environ.get("NAS_ADMIN_PASSWORD"),
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Strict",
@@ -46,6 +49,36 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
             ["sudo", "-n", app.config["NAS_STORAGE_HELPER"], operation, uuid, filesystem, name],
             check=True, capture_output=True, text=True, timeout=30,
         )
+
+    def run_samba_helper(operation, uuid, name):
+        if samba_runner:
+            return samba_runner(operation, uuid, name)
+        return subprocess.run(
+            ["sudo", "-n", app.config["NAS_SAMBA_HELPER"], operation, uuid, name],
+            check=True, capture_output=True, text=True, timeout=45,
+        )
+
+    def managed_share_sections():
+        config_path = app.config["NAS_SAMBA_CONFIG"]
+        try:
+            with open(config_path, "r", encoding="utf-8") as handle:
+                content = handle.read()
+        except FileNotFoundError:
+            return set()
+        except OSError as exc:
+            raise RegistryError("Unable to read Samba configuration") from exc
+        begin = "# BEGIN RBP-NAS MANAGED SHARES"
+        end = "# END RBP-NAS MANAGED SHARES"
+        if content.count(begin) != content.count(end) or content.count(begin) > 1:
+            raise RegistryError("Managed Samba configuration markers are inconsistent")
+        if begin not in content:
+            return set()
+        block = content.split(begin, 1)[1].split(end, 1)[0]
+        return {line.strip()[1:-1] for line in block.splitlines()
+                if line.strip().startswith("[") and line.strip().endswith("]")}
+
+    def share_section(uuid):
+        return "RBP-NAS-" + hashlib.sha256(uuid.lower().encode("ascii")).hexdigest()[:12].upper()
 
     def csrf_token():
         token = session.get("csrf_token")
@@ -122,8 +155,15 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
     @login_required
     def registrations():
         try:
-            return jsonify({"registrations": registry.list()})
-        except RegistryError:
+            sections = managed_share_sections()
+            items = []
+            for item in registry.list():
+                enriched = dict(item)
+                enriched["share_enabled"] = share_section(item["uuid"]) in sections
+                enriched["share_name"] = share_section(item["uuid"])
+                items.append(enriched)
+            return jsonify({"registrations": items})
+        except (RegistryError, KeyError, UnicodeError):
             app.logger.exception("Drive registration list failed")
             return jsonify({"error": "Drive registrations are temporarily unavailable."}), 503
 
@@ -160,6 +200,53 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
             app.logger.exception("Drive registration failed")
             return jsonify({"error": "Unable to save this registration."}), 503
 
+    def manage_share(operation):
+        payload = request.get_json(silent=True)
+        uuid = payload.get("uuid") if isinstance(payload, dict) else None
+        if not isinstance(uuid, str) or not uuid.strip():
+            return jsonify({"error": "A filesystem UUID is required."}), 400
+        try:
+            registration = next((item for item in registry.list() if item.get("uuid") == uuid), None)
+            if not registration:
+                return jsonify({"error": "Register this drive before managing its share."}), 404
+            if operation == "add":
+                drive = next((item for item in provider() if item.get("uuid") == uuid), None)
+                if not drive:
+                    return jsonify({"error": "That drive is not connected."}), 404
+                if not drive.get("removable") or drive.get("filesystem") not in allowed_filesystems or drive.get("status") == "protected":
+                    return jsonify({"error": "This drive is not eligible for a Samba share."}), 403
+                expected = "/mnt/rbp-nas/" + registration.get("name", "")
+                if drive.get("status") != "mounted" or drive.get("mountpoints") != [expected]:
+                    return jsonify({"error": "Mount the drive at its managed path before sharing it."}), 409
+            run_samba_helper(operation, uuid, registration.get("name", ""))
+            return jsonify({
+                "share_enabled": operation == "add",
+                "message": "Network share enabled." if operation == "add" else "Network share disabled.",
+            })
+        except DriveDiscoveryError:
+            return jsonify({"error": "Drive discovery is temporarily unavailable."}), 503
+        except RegistryError:
+            app.logger.exception("Samba registration lookup failed")
+            return jsonify({"error": "Drive registrations are temporarily unavailable."}), 503
+        except subprocess.CalledProcessError as exc:
+            detail = (exc.stderr or "").strip()
+            return jsonify({"error": detail[:240] if detail else "Samba share operation was refused."}), 409
+        except (OSError, subprocess.SubprocessError):
+            app.logger.exception("Restricted Samba helper unavailable or failed")
+            return jsonify({"error": "The restricted Samba helper is unavailable. No change was confirmed."}), 503
+
+    @app.post("/api/shares/enable")
+    @login_required
+    @csrf_required
+    def enable_share():
+        return manage_share("add")
+
+    @app.post("/api/shares/disable")
+    @login_required
+    @csrf_required
+    def disable_share():
+        return manage_share("remove")
+
     def manage_storage(operation):
         payload = request.get_json(silent=True)
         uuid = payload.get("uuid") if isinstance(payload, dict) else None
@@ -181,6 +268,9 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
                 return jsonify({"error": "Only an unmounted drive can be mounted."}), 409
             if operation == "unmount" and drive.get("status") != "mounted":
                 return jsonify({"error": "Only a mounted drive can be unmounted."}), 409
+            if operation == "unmount":
+                if share_section(uuid) in managed_share_sections():
+                    return jsonify({"error": "Disable this drive's network share before unmounting it."}), 409
             run_storage_helper(operation, uuid, filesystem, registration.get("name", ""))
             return jsonify({
                 "status": "mounted" if operation == "mount" else "unmounted",

@@ -82,7 +82,7 @@ def test_existing_runtime_is_never_overwritten(tmp_path, monkeypatch):
     (backend / ".venv").mkdir()
     with pytest.raises(runtime.RuntimeProvisionError, match="already exists"):
         runtime.provision_runtime(
-            service_identity(), app_dir=app, config_dir=config, backup_root=backup,
+            service_identity(), app_dir=app, config_dir=config, state_dir=backup.parent / "rbp-nas", backup_root=backup,
         )
     assert not (config / "runtime-manifest.json").exists()
     assert not (config / "rbp-nas.env").exists()
@@ -93,7 +93,7 @@ def test_pip_failure_cleans_only_private_staging_runtime(tmp_path, monkeypatch):
     mock_runtime_commands(monkeypatch, fail_call=2)
     with pytest.raises(runtime.RuntimeProvisionError, match="injected failure"):
         runtime.provision_runtime(
-            service_identity(), app_dir=app, config_dir=config, backup_root=backup,
+            service_identity(), app_dir=app, config_dir=config, state_dir=backup.parent / "rbp-nas", backup_root=backup,
         )
     assert not (backend / ".venv").exists()
     assert not list(backend.glob(".venv.staging-*"))
@@ -118,7 +118,7 @@ def test_runtime_manifest_write_failure_removes_new_runtime(tmp_path, monkeypatc
     monkeypatch.setattr(runtime.FileTransaction, "replace_file", fail_manifest)
     with pytest.raises(runtime.RuntimeProvisionError, match="manifest write injected"):
         runtime.provision_runtime(
-            service_identity(), app_dir=app, config_dir=config, backup_root=backup,
+            service_identity(), app_dir=app, config_dir=config, state_dir=backup.parent / "rbp-nas", backup_root=backup,
         )
     assert not (backend / ".venv").exists()
     assert not (config / "runtime-manifest.json").exists()

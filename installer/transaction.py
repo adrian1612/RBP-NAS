@@ -24,7 +24,7 @@ DEFAULT_ALLOWED_ROOTS = (
     Path("/etc/sudoers.d"),
 )
 JOURNAL_NAME = "transaction.json"
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 
 def _fsync_directory(path):
@@ -112,7 +112,7 @@ def _validate_target(target, allowed_roots):
 
 def _validate_directory_target(target, allowed_roots):
     target = Path(os.path.abspath(os.fspath(target)))
-    if not any(_is_within(target, root) and target != root for root in allowed_roots):
+    if not any((_is_within(target, root) or target == root) for root in allowed_roots):
         raise TransactionError("Directory target is outside the installer-managed path allowlist.")
     for component in (target, *target.parents):
         if component == Path("/"):
@@ -173,8 +173,15 @@ def _read_journal(directory):
         raise
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
         raise TransactionError("Transaction journal is missing or invalid.") from exc
-    if not isinstance(record, dict) or record.get("product") != "RBP-NAS" or record.get("schema") != SCHEMA_VERSION:
+    if not isinstance(record, dict) or record.get("product") != "RBP-NAS" or record.get("schema") not in {2, SCHEMA_VERSION}:
         raise TransactionError("Unsupported transaction journal.")
+    if record["schema"] == SCHEMA_VERSION:
+        roots = record.get("allowed_roots")
+        if (not isinstance(roots, list) or not roots or len(roots) > 16
+                or any(not isinstance(root, str) or not Path(root).is_absolute()
+                       or str(Path(root)) != root for root in roots)
+                or len(set(roots)) != len(roots)):
+            raise TransactionError("Transaction journal allowed-root metadata is invalid.")
     if (not isinstance(record.get("transaction_id"), str)
             or not re.fullmatch(r"[0-9a-f]{32}", record["transaction_id"])
             or record.get("transaction_id") != Path(directory).name
@@ -246,7 +253,7 @@ def _validate_recovery(directory, backup_root, allowed_roots, record):
     return validated
 
 
-def recover_transaction(backup_dir, *, backup_root, allowed_roots=DEFAULT_ALLOWED_ROOTS):
+def recover_transaction(backup_dir, *, backup_root, allowed_roots=None):
     """Idempotently roll back an interrupted transaction after full validation."""
     directory = Path(backup_dir)
     _safe_directory(Path(backup_root))
@@ -256,6 +263,13 @@ def recover_transaction(backup_dir, *, backup_root, allowed_roots=DEFAULT_ALLOWE
         return {"transaction_id": record["transaction_id"], "state": "committed", "restored": 0}
     if record["state"] == "rolled_back":
         return {"transaction_id": record["transaction_id"], "state": "rolled_back", "restored": 0}
+    if record["schema"] == SCHEMA_VERSION:
+        recorded_roots = tuple(Path(root) for root in record["allowed_roots"])
+        if allowed_roots is not None and tuple(Path(root) for root in allowed_roots) != recorded_roots:
+            raise TransactionError("Supplied recovery allowlist differs from the durable transaction allowlist.")
+        allowed_roots = recorded_roots
+    elif allowed_roots is None:
+        raise TransactionError("Legacy transaction has no durable target allowlist; provide an independently verified allowlist.")
     actions = _validate_recovery(directory, backup_root, allowed_roots, record)
     errors = []
     restored = 0
@@ -295,6 +309,41 @@ def recover_transaction(backup_dir, *, backup_root, allowed_roots=DEFAULT_ALLOWE
     return {"transaction_id": record["transaction_id"], "state": "rolled_back", "restored": restored}
 
 
+def discover_transactions(backup_root):
+    """Read-only inventory of durable journals; invalid entries are reported, never repaired."""
+    root = Path(backup_root)
+    _safe_directory(root)
+    results = []
+    try:
+        entries = sorted(root.iterdir(), key=lambda item: item.name)
+    except OSError as exc:
+        raise TransactionError("Unable to list installer transaction history.") from exc
+    for entry in entries:
+        try:
+            info = entry.lstat()
+            if not stat.S_ISDIR(info.st_mode) or stat.S_ISLNK(info.st_mode):
+                results.append({"transaction_id": entry.name, "state": "invalid",
+                                "recovery_supported": False, "error": "Entry is not a real directory."})
+                continue
+            _safe_directory(entry)
+            record = _read_journal(entry)
+            targets = [action.get("target") for action in record["actions"]
+                       if isinstance(action, dict) and isinstance(action.get("target"), str)]
+            supported = record["schema"] == SCHEMA_VERSION
+            results.append({
+                "transaction_id": record["transaction_id"],
+                "state": record["state"],
+                "schema": record["schema"],
+                "targets": targets,
+                "recovery_supported": supported,
+                "reason": None if supported else "Legacy journal has no durable target allowlist; automatic recovery is disabled.",
+            })
+        except (TransactionError, OSError) as exc:
+            results.append({"transaction_id": entry.name, "state": "invalid",
+                            "recovery_supported": False, "error": str(exc)})
+    return results
+
+
 class FileTransaction:
     """Track atomic file replacement and empty-directory creation durably."""
 
@@ -310,6 +359,7 @@ class FileTransaction:
     def _record(self, state="applying"):
         return {"product": "RBP-NAS", "schema": SCHEMA_VERSION,
                 "transaction_id": self.transaction_id, "state": state,
+                "allowed_roots": [str(root) for root in self.allowed_roots],
                 "actions": self._actions}
 
     def __enter__(self):

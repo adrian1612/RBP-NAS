@@ -40,7 +40,8 @@ def _validate_listen_address(value):
         raise ActivationError("Listen address must be a literal IP address, not a hostname.") from exc
     if address.is_unspecified or address.is_multicast or address.is_link_local:
         raise ActivationError("Listen address must be loopback or a specific private LAN address.")
-    if not address.is_loopback and (address.is_global or not address.is_private):
+    tailscale_shared = address.version == 4 and address in ipaddress.ip_network("100.64.0.0/10")
+    if not address.is_loopback and not tailscale_shared and (address.is_global or not address.is_private):
         raise ActivationError("Public or non-private listen addresses are not allowed.")
     return str(address)
 

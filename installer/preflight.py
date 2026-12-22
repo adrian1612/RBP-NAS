@@ -137,6 +137,30 @@ def collect_preflight(
     else:
         checks.append(result("package_manager", "Package manager", "fail", "apt-get was not found; the initial installer requires the Debian package manager."))
 
+    dpkg_query = which_fn("dpkg-query")
+    required_packages = ("python3", "python3-venv", "sudo", "util-linux", "systemd")
+    if dpkg_query:
+        missing_packages = []
+        package_probe_failed = False
+        for package in required_packages:
+            package_result = command_fn([dpkg_query, "-W", "-f=${db:Status-Status}", package])
+            if package_result is None or package_result.returncode != 0:
+                missing_packages.append(package)
+            elif package_result.stdout.strip() != "installed":
+                missing_packages.append(package)
+        if missing_packages:
+            checks.append(result(
+                "os_prerequisites", "OS prerequisites", "fail",
+                "Missing required Debian packages: " + ", ".join(missing_packages)
+                + ". Install only these packages with: sudo python3 installer/packages.py --install --confirm 'INSTALL RBP-NAS OS PREREQUISITES'.",
+            ))
+        else:
+            checks.append(result("os_prerequisites", "OS prerequisites", "pass",
+                                 "Python venv, sudo, util-linux, and systemd prerequisites are installed."))
+    else:
+        checks.append(result("os_prerequisites", "OS prerequisites", "fail",
+                             "dpkg-query is unavailable; verify/install python3, python3-venv, sudo, util-linux, and systemd."))
+
     memory = read_memory_bytes(proc / "meminfo")
     if memory is None:
         checks.append(result("memory", "Physical memory", "fail", "Unable to read MemTotal from /proc/meminfo."))

@@ -128,6 +128,10 @@ def test_power_status_handles_command_failure_and_malformed_output(monkeypatch):
         returncode=0, stdout="not a throttle result"
     ))
     assert system._power_status()["available"] is False
+    monkeypatch.setattr(system.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(
+        system.subprocess.TimeoutExpired("vcgencmd", 2)
+    ))
+    assert system._power_status()["available"] is False
 
 
 def test_power_events_add_warnings_without_shell_or_privilege(monkeypatch):

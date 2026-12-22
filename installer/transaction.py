@@ -349,11 +349,13 @@ def discover_transactions(backup_root):
             targets = [action.get("target") for action in record["actions"]
                        if isinstance(action, dict) and isinstance(action.get("target"), str)]
             supported = record["schema"] == SCHEMA_VERSION
+            metadata = record.get("metadata")
+            purpose = metadata.get("purpose", "legacy") if isinstance(metadata, dict) else "legacy"
             results.append({
                 "transaction_id": record["transaction_id"],
                 "state": record["state"],
                 "schema": record["schema"],
-                "purpose": record.get("metadata", {}).get("purpose", "legacy"),
+                "purpose": purpose,
                 "targets": targets,
                 "recovery_supported": supported,
                 "reason": None if supported else "Legacy journal has no durable target allowlist; automatic recovery is disabled.",

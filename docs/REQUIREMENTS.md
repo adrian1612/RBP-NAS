@@ -179,7 +179,7 @@ Formatting, partitioning, filesystem repair, RAID, LVM, ZFS, encryption manageme
 
 ## 9. Delivery phases
 
-The current implementation status and full phase sequence are maintained in [ROADMAP.md](ROADMAP.md). The next product-level work is logical storage roles and safe adoption of existing system-managed drives, followed by service integrations, the installer, drive replacement, and lifecycle tooling.
+The current implementation status and full phase sequence are maintained in [ROADMAP.md](ROADMAP.md). Logical storage roles now have metadata and read-only backing-mount verification; stable role-path activation, service gating, and safe adoption of existing system-managed drives remain ahead of service integrations, drive replacement, and lifecycle tooling.
 
 
 ## 10. Complete NAS platform requirements
@@ -188,8 +188,9 @@ These requirements describe the target product. They are not claims that all int
 
 ### Storage roles and drive replacement
 - Separate physical filesystem UUID, logical storage role, user-facing display name, and dataset path. The first metadata-only role registry and authenticated read/create API are implemented; role mounts, role replacement, and service consumption are not yet active.
-- Use stable service paths under `/mnt/rbp-nas/roles/<role-id>`; the current milestone records this path as metadata only and must not create the directory or claim it is mounted.
-- Services must consume stable logical role/dataset paths rather than device paths, drive labels, USB ports, or mutable display names. Until role-aware mount verification is implemented, no service may consume the metadata-only service path.
+- Use stable service paths under `/mnt/rbp-nas/roles/<role-id>`; this path remains a metadata contract and must not be created or claimed mounted until a dedicated role mount controller safely activates it.
+- Services must consume stable logical role/dataset paths rather than device paths, drive labels, USB ports, or mutable display names. Current verification proves only that the assigned UUID's kernel major:minor identity is mounted at a discovered existing mountpoint and that the selected dataset is an existing directory beneath it. It does not activate the stable service path; no service may consume that path yet.
+- Mount verification must compare the host mount namespace's `/proc/1/mountinfo` device major:minor and exact mountpoint against read-only block inventory, then resolve the dataset path and ensure it remains beneath the mounted filesystem. A bare directory, wrong device, ambiguous mount, missing dataset, symlink escape, or unavailable mount information is unavailable (fail closed).
 - Adopt existing mounted drives, including current `/etc/fstab` drives, only through an explicit previewed workflow with configuration backup and rollback.
 - A replacement drive must be verified by UUID and filesystem and explicitly assigned to an existing role. Do not infer replacement from matching labels.
 - Preserve stable service-facing paths, Syncthing device identities and folder IDs, Samba share names, and PiGallery2 library configuration through replacement.

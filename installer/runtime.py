@@ -241,14 +241,23 @@ def provision_runtime(service_identity, *, app_dir="/opt/rbp-nas",
             "requirements_sha256": hashlib.sha256(requirements_bytes).hexdigest(),
             "requirements": package_lines,
         }
-        encoded = (json.dumps(runtime_manifest, indent=2, sort_keys=True) + "\n").encode("utf-8")
+        encoded = (json.dumps(runtime_manifest, indent=2, sort_keys=True) + "
+").encode("utf-8")
         environment_content = (
-            f"NAS_SECRET_KEY={secrets.token_hex(32)}\n"
-            "NAS_COOKIE_SECURE=false\n"
-            f"NAS_REGISTRY_PATH={state_dir / 'registrations.json'}\n"
-            f"NAS_AUTH_FILE={state_dir / 'auth.json'}\n"
+            f"NAS_SECRET_KEY={secrets.token_hex(32)}
+"
+            "NAS_COOKIE_SECURE=false
+"
+            f"NAS_REGISTRY_PATH={state_dir / 'registrations.json'}
+"
+            f"NAS_AUTH_FILE={state_dir / 'auth.json'}
+"
         ).encode("ascii")
-        with FileTransaction(backup_root, allowed_roots=(config, state_dir),\n                             metadata={"purpose": "runtime-provision",\n                                       "venv_path": str(final),\n                                       "service_uid": service_identity.uid,\n                                       "service_gid": service_identity.gid}) as transaction:
+        with FileTransaction(backup_root, allowed_roots=(config, state_dir),
+                             metadata={"purpose": "runtime-provision",
+                                       "venv_path": str(final),
+                                       "service_uid": service_identity.uid,
+                                       "service_gid": service_identity.gid}) as transaction:
             transaction.create_directory(
                 state_dir, mode=0o750, uid=service_identity.uid, gid=service_identity.gid,
             )

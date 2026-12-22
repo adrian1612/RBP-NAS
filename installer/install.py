@@ -193,6 +193,7 @@ def main(argv=None):
                         if args.activate:
                             activated = activation.activate_services(
                                 username=plan["identity"]["username"],
+                                expected_unit_content=plan["_candidates"]["systemd"],
                                 confirmation=args.activation_confirm,
                                 listen_address=args.listen_address,
                             )

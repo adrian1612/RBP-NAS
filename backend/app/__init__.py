@@ -1,5 +1,4 @@
 import hashlib
-import json
 import hmac
 import os
 import secrets

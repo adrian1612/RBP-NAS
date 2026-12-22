@@ -1,0 +1,182 @@
+# RBP-NAS — Architecture
+
+**Status:** Target architecture for the complete platform. Existing implementation details are called out explicitly; proposed components are not claims that they already exist.
+
+## 1. System overview
+
+RBP-NAS is a control plane for a small single-host NAS. It does not replace the services that perform synchronization, file sharing, remote connectivity, or gallery rendering. It coordinates them around a safe and stable storage contract.
+
+```mermaid
+flowchart TB
+    U[Browser / Administrator] --> UI[RBP-NAS Web UI]
+    UI --> API[Flask API]
+    API --> CORE[Core controllers and registry]
+    CORE --> STORAGE[Storage controller]
+    CORE --> ADAPTERS[Service adapters]
+    STORAGE --> UUID[UUID-verified filesystem mount]
+    UUID --> ROLE[Stable logical storage role / dataset]
+    ADAPTERS --> SMB[Samba]
+    ADAPTERS --> SYN[Syncthing]
+    ADAPTERS --> TS[Tailscale]
+    ADAPTERS --> GAL[PiGallery2]
+    ROLE --> SMB
+    ROLE --> SYN
+    ROLE --> GAL
+    INSTALL[Installer / updater / recovery CLI] --> CORE
+    INSTALL --> ADAPTERS
+```
+
+Tailscale is a network integration and does not consume the storage role. Samba, Syncthing, and PiGallery2 may consume one or more role/dataset paths.
+
+## 2. Component responsibilities
+
+### RBP-NAS core
+
+Owns the browser UI, API, authentication, CSRF protection, host metrics, read-only discovery, persistent metadata registry, audit events, and orchestration of approved operations.
+
+The core should remain small. It asks an integration adapter for status or a defined operation; it must not contain arbitrary Samba, Syncthing, Tailscale, or PiGallery2 command construction throughout the API layer.
+
+### Storage controller
+
+Owns device discovery, UUID verification, registration, protected-path checks, mount lifecycle, logical role mapping, and replacement coordination.
+
+The storage controller is the authority for whether a logical role is actually mounted from its expected UUID. A directory existing on the root filesystem is not proof that storage is available.
+
+### Service adapters
+
+Each adapter owns a small, testable contract:
+
+- **Samba adapter:** inspect configuration and status; manage only RBP-NAS-owned shares; validate, back up, reload, and roll back configuration; release only the selected managed share's sessions.
+- **Syncthing adapter:** inspect service/folder health and map configured folders to storage roles while preserving upstream configuration, device identities, and folder IDs.
+- **Tailscale adapter:** inspect installation and connection state and expose explicit user-authorized enrollment/disconnect flows. It must not silently change tailnet policy.
+- **PiGallery2 adapter:** inspect service/library health and map configured media roots to storage roles. Read-only media access is preferred.
+
+Adapters must not needlessly restart unrelated services. A failure in one adapter must not make storage discovery unavailable.
+
+### Installer and lifecycle tools
+
+A host-level installer/updater is responsible for preflight, package installation, systemd units, service accounts, helper installation, configuration backup, migration, verification, and recovery.
+
+The installer must be separable from the web process. The web API must not become a root shell or general-purpose package manager.
+
+## 3. Storage identity model
+
+Three identities must not be conflated:
+
+| Identity | Example | Purpose |
+|---|---|---|
+| Physical filesystem | UUID of a partition | Proves which filesystem is mounted |
+| Logical storage role | `family-photos` | Stable purpose that can be reassigned to a replacement drive |
+| Display name | `Seagate Family Drive` | User-facing label; safe to change |
+
+A service should refer to a logical dataset, for example `family-photos/library`, rather than a USB device node, drive label, or registered display name.
+
+### Mount contract
+
+Each logical role resolves to one stable, verified mount root. The selected path convention must be finalized before role migration. The current implementation uses `/mnt/rbp-nas/<registered-name>`; changing that convention requires an explicit backwards-compatible migration.
+
+The storage controller must be able to answer:
+
+- Is the role assigned?
+- Is the expected UUID connected?
+- Is the expected filesystem mounted at the exact role target?
+- Is the mount stale or disconnected?
+- Is the role safe for reads, writes, and service startup?
+- Which services depend on the role?
+
+A mountpoint directory existing without the expected mounted UUID must be reported as unavailable.
+
+### Missing-drive behavior
+
+When a drive is absent or stale:
+
+- Samba must refuse new connections to the dependent share.
+- Syncthing must not write to the underlying empty directory on the Pi root filesystem. Its folder must be held unavailable or the dependent service safely gated until the correct mount is verified.
+- PiGallery2 must not index or write against an empty fallback path; it should report the library unavailable.
+- The dashboard remains available and reports the missing dependency.
+- No service should silently create a new empty library or synchronization folder on the system disk.
+
+## 4. Drive adoption and replacement
+
+Existing system-managed storage must be treated as an adoption candidate, not as a new empty device. This includes an existing drive mounted by `/etc/fstab`.
+
+Adoption should:
+
+1. Inventory the current mount, UUID, filesystem, mount options, and dependent services/shares.
+2. Explain which settings RBP-NAS would manage and which it will leave untouched.
+3. Create a backup of relevant configuration before any approved migration.
+4. Keep the existing mount and services working until the proposed role is validated.
+5. Make the ownership transition explicit and reversible.
+
+Replacement changes the UUID assigned to a role, not the role itself. The cutover should quiesce dependent writers, verify the candidate, update the role mapping, validate every dependent service, and keep the old source untouched until the user accepts completion. Data copy, if required, is explicit, non-destructive, and verified.
+
+## 5. Service dependency model
+
+A role has an explicit dependency list. Before an unmount or replacement, RBP-NAS displays all dependent services and requires a safe transition.
+
+| Service | Uses storage? | Required behavior when role is unavailable |
+|---|---:|---|
+| Samba | Yes | Deny new connections; disable selected managed share before unmount |
+| Syncthing | Yes, for mapped folders | Do not sync into bare mountpoint; report folder unavailable or gate dependent service |
+| Tailscale | No | Remain independent of removable-drive state |
+| PiGallery2 | Yes, for media libraries | Do not scan or write to bare mountpoint; report library unavailable |
+| RBP-NAS dashboard | Registry/metadata only | Remain available and show degraded storage/service state |
+
+The exact Syncthing and PiGallery2 service-gating mechanisms must be proven with integration tests before being enabled by the installer. Avoid broad service restarts when only one dataset changes.
+
+## 6. Configuration and data ownership
+
+RBP-NAS metadata and service configuration are not the same as user files.
+
+- RBP-NAS secrets and host configuration live outside the repository in protected system locations.
+- RBP-NAS registry and operational metadata live outside the application checkout.
+- Each integration retains its upstream configuration directory and identity data.
+- User files, photos, and synchronization data stay on the assigned storage role.
+- The installer records which files, packages, units, shares, and helper binaries it owns.
+- No upgrade should replace an upstream config directory with a newly generated default.
+- Backups containing credentials or private keys must be protected and must not be logged or exposed through the UI.
+
+## 7. Privilege and process boundaries
+
+- The web server runs as an unprivileged service user.
+- Privileged storage/Samba operations use fixed root-owned helpers with narrowly scoped authorization.
+- Future privileged adapters must expose named, validated operations—not arbitrary command strings, package names, file paths, or shell fragments.
+- All subprocess calls use argument arrays, bounded timeouts, and captured/filtered diagnostics.
+- systemd units use least privilege and resource limits appropriate for the target Pi.
+- The current Samba helper requires `AF_NETLINK` to be allowed by the RBP-NAS service sandbox for Samba interface discovery.
+- Service secrets are never passed through browser-visible API fields or written to logs.
+
+## 8. Installer and update model
+
+The installer is a separate host-level entry point. It should have four modes of work:
+
+1. **Preflight:** report OS, architecture, available memory/disk, package/service state, mounts, and conflicts without changing the host.
+2. **Install or adopt:** install missing components or explicitly adopt existing ones, backing up candidate configuration first.
+3. **Verify:** check versions, enabled services, permissions, API health, storage guards, and integration health.
+4. **Recover or update:** apply versioned changes with backups, validation, and rollback.
+
+Installation must be idempotent and support optional integrations. Existing installations must be detected before configuration is written. Updates must preserve secrets, service identities, folder IDs, shares, registry metadata, and user data.
+
+## 9. Current versus target deployment
+
+Current repository deployment is manual:
+
+- One systemd unit runs the Flask/Waitress application.
+- The frontend is built separately.
+- The storage and Samba helpers are manually installed and separately authorized.
+- The repository does not currently contain an all-in-one installer or integrated Syncthing, Tailscale, and PiGallery2 adapters.
+
+The target deployment adds the installer and selected service adapters. Documentation must continue to label these as planned until code, tests, and hardware verification exist.
+
+## 10. Decisions required before a generic installer
+
+Do not silently decide these while coding the installer:
+
+- Supported Raspberry Pi OS releases and CPU architectures.
+- Whether the installer creates a dedicated `rbp-nas` system account or supports the existing `admin` account model. The current deployed unit uses `admin`.
+- The canonical stable mountpoint convention and migration of current name-based paths.
+- Supported installation/version strategy for PiGallery2 and Syncthing.
+- Exact Syncthing folder-unavailable behavior when a role is missing.
+- PiGallery2 service deployment model and resource limits for a 1 GB Pi.
+- How Tailscale enrollment is initiated and how the user sees the authorization URL.
+- Which configuration and secrets are included in backup, and how backup encryption/restore is handled.

@@ -380,3 +380,25 @@ def test_samba_helper_adds_and_removes_only_its_managed_block(tmp_path, monkeypa
     assert f"[{module.share_section('a1b2-c3d4')}]" not in removed
     assert sum(command[0] == "testparm" for command in commands) == 2
     assert sum(command[0] == "smbcontrol" for command in commands) == 2
+
+
+
+def test_system_metrics_requires_login():
+    client = create_app().test_client()
+    assert client.get("/api/system").status_code == 401
+
+
+def test_system_metrics_returns_read_only_host_status(client, monkeypatch):
+    import app as app_module
+
+    browser, _ = client
+    metrics = {
+        "status": "healthy", "cpu_percent": 12.5, "temperature_c": 48.2,
+        "memory": {"total_bytes": 1000, "used_bytes": 500, "used_percent": 50.0},
+        "root_disk": {"total_bytes": 2000, "used_bytes": 1000, "used_percent": 50.0},
+        "uptime_seconds": 12345, "load_average": [0.1, 0.2, 0.3], "warnings": [],
+    }
+    monkeypatch.setattr(app_module, "collect_system_metrics", lambda: metrics)
+    response = browser.get("/api/system")
+    assert response.status_code == 200
+    assert response.get_json() == metrics

@@ -72,6 +72,7 @@ def test_runtime_provisions_as_selected_user_and_records_manifest(tmp_path, monk
     assert "NAS_SECRET_KEY=" in env_text
     assert "NAS_ADMIN_PASSWORD" not in env_text
     assert "NAS_REGISTRY_PATH=" in env_text
+    assert "NAS_AUTH_FILE=" in env_text
     assert stat.S_IMODE(env_file.stat().st_mode) == 0o640
     assert len(calls) == 4
     assert all(call[0] == sys.executable and "--user" in call for call in calls)

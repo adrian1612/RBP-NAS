@@ -402,3 +402,17 @@ def test_system_metrics_returns_read_only_host_status(client, monkeypatch):
     response = browser.get("/api/system")
     assert response.status_code == 200
     assert response.get_json() == metrics
+
+
+def test_systemd_service_allows_netlink_for_samba_interface_discovery():
+    from pathlib import Path
+
+    service = Path(__file__).resolve().parents[2] / "deploy" / "rbp-nas.service"
+    content = service.read_text(encoding="utf-8")
+    restriction = next(line for line in content.splitlines()
+                       if line.startswith("RestrictAddressFamilies="))
+    allowed = restriction.split("=", 1)[1].split()
+    assert "AF_UNIX" in allowed
+    assert "AF_INET" in allowed
+    assert "AF_INET6" in allowed
+    assert "AF_NETLINK" in allowed

@@ -75,3 +75,10 @@ A service already installed on the host is an adoption candidate, not permission
 - [Samba testparm reference](https://www.samba.org/samba/samba/docs/man/manpages/testparm.1.html)
 
 These references describe upstream behavior. RBP-NAS must still test the exact package versions, service units, architectures, and resource use that it ships.
+
+
+## Account identity portability foundation
+
+The privileged storage and Samba helpers now read the optional root-owned `/etc/rbp-nas/identity.json` file. It contains exactly one field, `username`; the helpers resolve the account through the operating system account database and derive its real primary UID/GID. The file must be owned by root and must not be group- or world-writable. If it is absent, the existing manual deployment remains compatible with the `admin` default. A selected account that is missing or invalid fails closed.
+
+NTFS, exFAT, and FAT mount ownership uses the resolved UID/GID. Managed Samba shares use the same selected username. `deploy/rbp-nas.service.in` is the parameterized systemd template for the installer; the current `deploy/rbp-nas.service` remains the manual deployment unit until the installer renders and installs the template. The installer must validate the selected account and its primary group, render `User=`, `Group=`, and application paths, and create the trusted identity file. It must not accept numeric IDs from API requests or silently create/substitute accounts.

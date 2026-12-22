@@ -105,9 +105,9 @@ def _run(runner, command, *, timeout=COMMAND_TIMEOUT, stage="activation"):
     return result
 
 
-def _check_health(checker):
+def _check_health(checker, url):
     try:
-        response = checker(HEALTH_URL, timeout=5)
+        response = checker(url, timeout=5)
         payload = json.loads(response.decode("utf-8") if isinstance(response, bytes) else response)
     except Exception as exc:
         raise ActivationError("Local RBP-NAS health endpoint did not return valid JSON.") from exc
@@ -172,6 +172,9 @@ def activate_services(*, username, confirmation, listen_address="127.0.0.1",
         raise ActivationError("Installed systemd unit does not match the selected RBP-NAS service identity.")
     env_content, env_info = _updated_environment(environment_path, listen_address)
 
+    health_host = f"[{listen_address}]" if ":" in listen_address else listen_address
+    health_url = f"http://{health_host}:5000/api/health"
+
     try:
         validators.validate_systemd_candidate(unit)
         validators.validate_sudoers_candidate(candidate)
@@ -199,7 +202,7 @@ def activate_services(*, username, confirmation, listen_address="127.0.0.1",
         service_may_be_active = True
         _run(runner, [SYSTEMCTL, "enable", "--now", SERVICE_NAME], stage="service enable/start")
         _run(runner, [SYSTEMCTL, "is-active", "--quiet", SERVICE_NAME], stage="service active-state verification")
-        _check_health(health_checker)
+        _check_health(health_checker, health_url)
         backup = transaction.commit()
     except Exception as original:
         cleanup_errors = []
@@ -230,7 +233,7 @@ def activate_services(*, username, confirmation, listen_address="127.0.0.1",
         "service": SERVICE_NAME,
         "service_user": username,
         "listen_address": listen_address,
-        "health_endpoint": HEALTH_URL,
+        "health_endpoint": health_url,
         "sudoers_policy": str(live_policy),
         "sudoers_permissions_checked": len(_sudo_checks(username)),
         "backup": backup,

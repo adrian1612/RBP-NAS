@@ -33,7 +33,7 @@ The Vite server proxies `/api` to Flask on port 5000. Open the Vite URL and sign
 ## Security configuration
 - Set `NAS_ADMIN_PASSWORD` to a long, unique password before starting the backend. If it is missing, login is disabled.
 - Set `NAS_SECRET_KEY` to a persistent random secret (at least 32 random bytes, represented as hex). Keep it private and do not commit it.
-- Session cookies are HttpOnly and SameSite=Strict. CSRF tokens are required for login, logout, registration, mount, and unmount.
+- Session cookies are HttpOnly and SameSite=Strict. CSRF tokens are required for login, logout, registration, mount/unmount, and enabling/disabling shares.
 - `NAS_COOKIE_SECURE=1` enables Secure cookies and should be used when serving the app over HTTPS. Leave it unset for a trusted local HTTP-only LAN during development; do not expose this app to the public internet.
 - The production runtime serves the built frontend and API from one origin using Waitress. It binds to loopback by default; configure a trusted-LAN address only when needed. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) before deployment.
 
@@ -43,4 +43,4 @@ cd backend && pytest -q
 cd frontend && npm test -- --run && npm run build
 ```
 
-See [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) and [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). The app includes explicit, confirmation-protected mount/unmount controls backed by a restricted root-owned helper. The helper is source code only and is not installed or enabled on the Raspberry Pi yet. It does not format, partition, repair filesystems, edit fstab, or change Samba.
+See [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) and [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). The app includes confirmation-protected mount/unmount and per-drive Samba share controls backed by separate restricted root-owned helpers. Both helpers are source code only and are not installed or enabled on the Raspberry Pi yet. Samba changes are limited to a marked managed block; existing shares are preserved. The app does not format, partition, repair filesystems, or edit fstab.

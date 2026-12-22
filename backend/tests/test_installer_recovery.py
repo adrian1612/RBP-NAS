@@ -22,7 +22,7 @@ def _transaction(tmp_path):
     return tx, target, backup_root, managed
 
 
-def test_recovery_inventory_is_read_only_and_lists_targets(tmp_path):
+def test_recovery_inventory_is_read_only_and_lists_targets(tmp_path, monkeypatch):
     tx, target, backup_root, managed = _transaction(tmp_path)
     before = target.read_bytes()
     result = recovery.list_recovery_actions(backup_root=backup_root, effective_uid=0)

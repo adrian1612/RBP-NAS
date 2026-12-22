@@ -49,11 +49,15 @@
 - Use stable UUID-based configuration; never force-unmount by default.
 - Explain failures without hiding system details in the browser.
 
-### Samba share (planned)
-- Add one separate share per registered drive.
-- Preview changes; validate Samba configuration before reload.
-- Preserve unrelated shares and current share names/paths.
-- Back up configuration and roll back if validation or application fails.
+### Samba share management
+- Offer an explicit enable/disable action for each registered, mounted drive.
+- Generate a stable share section identifier from the filesystem UUID; never use a raw device path or untrusted friendly name as a section identifier.
+- Restrict share paths to /mnt/rbp-nas/<registered-name> and verify the mounted filesystem UUID independently in the privileged helper.
+- Add only within a clearly marked RBP-NAS-managed block at the end of smb.conf.
+- Preserve all existing Samba sections, including FamilyPhotos and ExternalDrive.
+- Validate a temporary candidate with testparm before replacing smb.conf; back up the original configuration and roll back if reload fails.
+- Reload Samba configuration only after validation; never restart the service for a share change.
+- Require a share to be disabled before unmounting its drive.
 
 ### Disconnect / reconnect (planned)
 - Mark disconnected registered drives unavailable; never delete their registration or files.
@@ -86,7 +90,7 @@ Formatting, partitioning, filesystem repair, RAID, LVM, ZFS, encryption manageme
 - `GET /api/drives`: authenticated, read-only partition inventory from lsblk.
 - `GET /api/registrations`: authenticated list of saved registrations.
 - `POST /api/registrations`: authenticated, CSRF-protected metadata-only registration.
-- No storage mutation endpoints exist.
+- Storage and share mutation endpoints require authentication and CSRF protection.
 
 ## 7. Test requirements
 **Backend:** authentication, session, CSRF, lsblk parsing, missing fields, protected mount points, command failures/timeouts, and API responses. Mock OS commands; no root or physical disks required.
@@ -99,8 +103,8 @@ Formatting, partitioning, filesystem repair, RAID, LVM, ZFS, encryption manageme
 - Login is required before viewing inventory or registrations.
 - State-changing endpoints reject missing or invalid CSRF tokens.
 - No default password or repository-stored secrets.
-- Existing data, services, and Samba configuration remain untouched.
-- Mount and unmount are available only through the separately installed restricted helper; no formatting, partitioning, filesystem repair, fstab edits, or Samba changes are exposed.
+- Existing data, services, and existing Samba shares remain untouched; only the marked RBP-NAS block may be changed.
+- Mount, unmount, and Samba share actions are available only through separately installed restricted helpers; no formatting, partitioning, filesystem repair, or fstab edits are exposed.
 - Backend and frontend tests pass in GitHub Actions.
 
 ## 9. Delivery phases

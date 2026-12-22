@@ -2,7 +2,7 @@
 
 **Status:** Storage-management foundation implemented; complete NAS platform is the target  
 **Target:** A lightweight, installable Raspberry Pi NAS platform on supported Debian-based Raspberry Pi OS  
-**Goal:** One browser-based control plane for safe storage management and the NAS services that use that storage: Samba, Syncthing, Tailscale, and PiGallery2. The current repository does not yet implement the full installer or all service integrations. See [ARCHITECTURE.md](ARCHITECTURE.md) and [ROADMAP.md](ROADMAP.md).
+**Goal:** Let a Raspberry Pi owner install RBP-NAS on a supported Pi, connect an extra drive, complete a guided browser setup, and get a personal NAS with storage management plus selected integrations for Samba, Syncthing, Tailscale, and PiGallery2. The current repository is the storage-management foundation; the complete installer, first-run wizard, and service integrations are not implemented yet. See [ARCHITECTURE.md](ARCHITECTURE.md) and [ROADMAP.md](ROADMAP.md).
 
 ## 1. Principles
 - Keep the UI simple and lightweight for a 1 GB Raspberry Pi.
@@ -14,6 +14,40 @@
 - The target platform includes Samba, Syncthing, Tailscale, and PiGallery2 integrations, but documentation must distinguish planned integrations from implemented code.
 - Provide a repeatable, idempotent installer and safe upgrade/recovery path as later product milestones.
 - No Docker, heavyweight admin suite, or unnecessary database by default.
+
+## 1.1. Intended user experience and product promise
+
+RBP-NAS is intended to be a reusable product for other Raspberry Pi owners, not a one-off configuration for the original development device.
+
+The expected customer journey is:
+
+1. Start with a supported Raspberry Pi running a documented base OS image and connected to the network.
+2. Install RBP-NAS using one documented installation entry point. The installer checks compatibility and reports what it will change before making changes.
+3. Open the RBP-NAS setup page from a phone, tablet, or computer on the local network.
+4. Create the NAS administrator credentials and configure the selected services.
+5. Connect an extra USB drive. RBP-NAS discovers it and explains its identity, filesystem, capacity, current mount, and whether existing data was detected.
+6. Assign the drive to one or more supported logical storage roles and map selected services to those roles.
+7. Complete a verification check, then manage drives and services from the dashboard.
+
+The first-run experience must be approachable for a user who is comfortable using a Raspberry Pi but does not know how to manually configure Linux mount points, Samba, Syncthing, Tailscale, or PiGallery2.
+
+The installer and setup wizard must:
+- Use safe defaults and plain-language explanations. Show the impact of each optional component before enabling it.
+- Allow the user to install only the integrations they need. Explain required network access, accounts, credentials, and storage capacity.
+- Detect an existing drive and its data. Never assume an extra drive is empty or offer destructive initialization as the default path.
+- Explain when a drive is unsupported, encrypted, unhealthy, already in use, or needs manual attention.
+- Complete without requiring the user to edit system files or run a sequence of privileged shell commands manually for the supported happy path.
+- Provide a diagnostic report and clear next steps when preflight or setup cannot safely continue.
+
+### Supported hardware and operating-system policy
+
+The product must publish an explicit, tested compatibility matrix before claiming general Raspberry Pi support. The matrix must identify:
+- Raspberry Pi models and minimum memory configurations that are supported, experimental, or unsupported.
+- Supported Raspberry Pi OS/Debian releases and 32-bit/64-bit architectures.
+- Required free system-disk space, memory headroom, USB power expectations, and network connectivity.
+- Which integrations fit within the resource budget on each supported model, and which may be optional or unsuitable on low-memory devices.
+
+The current Raspberry Pi 3 Model B is a development and resource-constrained test target, not proof that every Raspberry Pi model or OS release is supported. Do not silently promise compatibility beyond the tested matrix.
 
 ## 2. Technology
 | Layer | Technology |
@@ -196,6 +230,14 @@ These requirements describe the target product. They are not claims that all int
 - Backups clearly distinguish application metadata/configuration, secrets, and user data; secret-bearing backups must be protected.
 - Restore previews conflicts and must not silently overwrite newer data or existing service identities.
 - Uninstall leaves user data and existing service configuration untouched unless the user separately confirms removal.
+
+### Installable product acceptance
+
+- A user with a supported Raspberry Pi, network access, and a suitable extra drive can follow one documented install path and finish initial setup through a browser.
+- The user does not need to manually install/configure each supported integration or edit privileged Linux configuration files for the tested standard installation path.
+- The setup wizard clearly separates optional integrations and requires explicit authorization for network enrollment and service configuration.
+- The installer detects pre-existing services and drives and preserves them unless the user explicitly chooses a reviewed adoption/migration workflow.
+- The compatibility matrix is backed by repeatable tests on the listed Raspberry Pi models and OS images.
 
 ## 11. Current implementation boundary
 

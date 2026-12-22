@@ -1,8 +1,8 @@
-"""Safe first-stage installer coordinator.
+"""Safe RBP-NAS installer coordinator.
 
-This coordinator deliberately stops at verified staging. It does not write to
-host configuration paths, install packages, activate sudoers/systemd, or start
-services. Those operations remain a separate, reviewed implementation phase.
+The coordinator supports read-only planning, isolated verified staging, and an
+explicit transaction-backed static-payload phase. Package installation,
+systemd/sudoers activation, and service startup remain separate phases.
 """
 import argparse
 import json
@@ -137,12 +137,14 @@ def main(argv=None):
         )
         public_plan = {key: value for key, value in plan.items() if not key.startswith("_")}
         print(json.dumps(public_plan, indent=2))
+        if args.install_core and os.geteuid() != 0:
+            raise InstallPlanError("--install-core must be run as root; no staging or host files were created.")
+        if args.install_core and args.install_core_confirm != "INSTALL RBP-NAS CORE FILES":
+            raise InstallPlanError("Explicit owner confirmation required: INSTALL RBP-NAS CORE FILES.")
         if args.confirm is not None:
             result = stage_install(plan, args.archive, args.stage_dir, confirmation=args.confirm)
             print(json.dumps(result, indent=2))
             if args.install_core:
-                if os.geteuid() != 0:
-                    raise InstallPlanError("--install-core must be run as root; no host files were installed.")
                 installed = payload.install_core_payload(
                     result["package"]["staging_directory"],
                     identity.resolve_service_identity(args.username),

@@ -94,7 +94,7 @@ def install_configuration_candidates(systemd_content, sudoers_content, *, confir
 
     try:
         with FileTransaction(
-            backup_root, allowed_roots=(systemd_dir, candidate_parent),
+            backup_root, allowed_roots=(systemd_dir, candidate_parent),\n            metadata={"purpose": "configuration-candidates"},
         ) as transaction:
             if not candidate_parent.exists():
                 transaction.create_directory(candidate_parent, mode=0o700)

@@ -233,7 +233,7 @@ def activate_services(*, username, expected_unit_content, confirmation, listen_a
 
     transaction = FileTransaction(
         backup_root,
-        allowed_roots=(sudoers_live_dir, Path(environment_path).parent),
+        allowed_roots=(sudoers_live_dir, Path(environment_path).parent),\n        metadata={"purpose": "service-activation", "service": SERVICE_NAME},
     )
     transaction.__enter__()
     daemon_reloaded = False

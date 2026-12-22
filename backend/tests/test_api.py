@@ -209,3 +209,86 @@ def test_restricted_storage_helper_is_valid_python():
     assert 'argv[0] not in {"mount", "unmount"}' in source
     assert '"umount", "--"' in source
     assert '"mkfs"' not in source
+
+
+def test_samba_share_requires_mounted_registered_usb_and_calls_helper(tmp_path):
+    calls = []
+    current_drive = {**USB}
+    samba_config = tmp_path / "smb.conf"
+    samba_config.write_text("[global]\n   workgroup = WORKGROUP\n\n[FamilyPhotos]\n   path = /mnt/homelab-drive/Homelab/sync/family-photos\n\n[ExternalDrive]\n   path = /mnt/homelab-drive\n", encoding="utf-8")
+    app = create_app(
+        drive_provider=lambda: [current_drive],
+        registry_path=tmp_path / "registry.json",
+        samba_runner=lambda *args: calls.append(args),
+        config={"TESTING": True, "NAS_ADMIN_PASSWORD": "test-password", "SECRET_KEY": "test-secret",
+                "NAS_SAMBA_CONFIG": str(samba_config)},
+    )
+    client = app.test_client()
+    csrf = client.get("/api/session").get_json()["csrfToken"]
+    csrf = client.post("/api/login", json={"password": "test-password"},
+                       headers={"X-CSRF-Token": csrf}).get_json()["csrfToken"]
+    assert client.post("/api/registrations", json={"uuid": "usb-uuid", "name": "Spare USB"},
+                       headers={"X-CSRF-Token": csrf}).status_code == 201
+    refused = client.post("/api/shares/enable", json={"uuid": "usb-uuid"},
+                          headers={"X-CSRF-Token": csrf})
+    assert refused.status_code == 409
+    assert calls == []
+
+    current_drive.update(status="mounted", mountpoints=["/mnt/rbp-nas/Spare USB"])
+    enabled = client.post("/api/shares/enable", json={"uuid": "usb-uuid"},
+                          headers={"X-CSRF-Token": csrf})
+    assert enabled.status_code == 200
+    assert enabled.get_json()["share_enabled"] is True
+    assert calls == [("add", "usb-uuid", "Spare USB")]
+    disabled = client.post("/api/shares/disable", json={"uuid": "usb-uuid"},
+                           headers={"X-CSRF-Token": csrf})
+    assert disabled.status_code == 200
+    assert calls[-1] == ("remove", "usb-uuid", "Spare USB")
+    # The app never edits either existing user share.
+    assert "[FamilyPhotos]" in samba_config.read_text(encoding="utf-8")
+    assert "[ExternalDrive]" in samba_config.read_text(encoding="utf-8")
+
+
+def test_unmount_is_refused_while_managed_share_is_enabled(tmp_path):
+    import hashlib
+    calls = []
+    current_drive = {**USB}
+    section = "RBP-NAS-" + hashlib.sha256(b"usb-uuid").hexdigest()[:12].upper()
+    samba_config = tmp_path / "smb.conf"
+    samba_config.write_text(
+        "[global]\n\n# BEGIN RBP-NAS MANAGED SHARES\n[" + section +
+        "]\n   path = /mnt/rbp-nas/Spare USB\n# END RBP-NAS MANAGED SHARES\n",
+        encoding="utf-8",
+    )
+    app = create_app(
+        drive_provider=lambda: [current_drive],
+        registry_path=tmp_path / "registry.json",
+        storage_runner=lambda *args: calls.append(args),
+        config={"TESTING": True, "NAS_ADMIN_PASSWORD": "test-password", "SECRET_KEY": "test-secret",
+                "NAS_SAMBA_CONFIG": str(samba_config)},
+    )
+    client = app.test_client()
+    csrf = client.get("/api/session").get_json()["csrfToken"]
+    csrf = client.post("/api/login", json={"password": "test-password"},
+                       headers={"X-CSRF-Token": csrf}).get_json()["csrfToken"]
+    assert client.post("/api/registrations", json={"uuid": "usb-uuid", "name": "Spare USB"},
+                       headers={"X-CSRF-Token": csrf}).status_code == 201
+    current_drive.update(status="mounted", mountpoints=["/mnt/rbp-nas/Spare USB"])
+    response = client.post("/api/storage/unmount", json={"uuid": "usb-uuid"},
+                           headers={"X-CSRF-Token": csrf})
+    assert response.status_code == 409
+    assert "Disable" in response.get_json()["error"]
+    assert calls == []
+
+
+def test_samba_helper_is_valid_python_and_uses_validation_and_reload():
+    from pathlib import Path
+    helper = Path(__file__).resolve().parents[1] / "helpers" / "rbp-nas-samba"
+    source = helper.read_text(encoding="utf-8")
+    compile(source, str(helper), "exec")
+    assert 'argv[0] not in {"add", "remove", "status"}' in source
+    assert '"testparm", "-s"' in source
+    assert '"smbcontrol", "all", "reload-config"' in source
+    assert "BEGIN RBP-NAS MANAGED SHARES" in source
+    assert "END RBP-NAS MANAGED SHARES" in source
+    assert '"mkfs"' not in source

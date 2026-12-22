@@ -30,7 +30,7 @@ The current `main` branch is the foundation of the platform, not yet the complet
 
 **Not implemented yet:** one-command installation, automated Syncthing/Tailscale/PiGallery2 installation or configuration, management of those services from the dashboard, safe adoption of existing system-managed drives such as an `/etc/fstab` drive, logical storage-role replacement, and integrated backup/restore or upgrade orchestration.
 
-The current deployment guide is a staged manual deployment guide. It is not the future all-in-one installer. A read-only installation preflight is available now: run `python3 installer/preflight.py` from the repository checkout; add `--json` for a machine-readable report. It checks the initial Raspberry Pi OS/Debian 13 64-bit ARM target and reports active services and mounted data volumes without changing the host.
+The current deployment guide is a staged manual deployment guide. It is not the future all-in-one installer. A read-only installation preflight is available now: run `python3 installer/preflight.py` from the repository checkout; add `--json` for a machine-readable report. It checks the initial Raspberry Pi OS/Debian 13 64-bit ARM target and reports active services and mounted data volumes without changing the host. Side-effect-free account validation and systemd template rendering are available in `installer/identity.py`; the transactional host installer is still pending.
 
 ## Technology
 

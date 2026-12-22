@@ -31,6 +31,15 @@ def host_run(command):
     return run(["nsenter", "--mount=/proc/1/ns/mnt", "--", *command])
 
 
+def failure_detail(exc):
+    if isinstance(exc, subprocess.CalledProcessError):
+        return (exc.stderr or exc.stdout or "").strip() or f"{exc.cmd[0]} exited with status {exc.returncode}."
+    if isinstance(exc, subprocess.TimeoutExpired):
+        command = exc.cmd[0] if isinstance(exc.cmd, (list, tuple)) and exc.cmd else "Storage command"
+        return f"{command} timed out."
+    return str(exc) or exc.__class__.__name__
+
+
 def inventory():
     result = host_run(["lsblk", "--json", "--tree", "--output", "PATH,TYPE,FSTYPE,UUID,RM,RO,MOUNTPOINTS"])
     payload = json.loads(result.stdout)
@@ -132,5 +141,6 @@ if __name__ == "__main__":
     try:
         main(sys.argv[1:])
     except (Refusal, OSError, subprocess.SubprocessError, ValueError, KeyError) as exc:
-        print(str(exc) if isinstance(exc, Refusal) else "Storage operation failed.", file=sys.stderr)
+        detail = str(exc) if isinstance(exc, Refusal) else failure_detail(exc)
+        print(detail[:500], file=sys.stderr)
         sys.exit(1)

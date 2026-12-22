@@ -147,13 +147,13 @@ The eventual coordinator must write candidates through the transaction layer, va
 The generated drop-in must be written transactionally with root ownership and restrictive permissions, then passed to `validate_sudoers_candidate()` before any helper invocation is enabled. Policy generation and syntax validation are implemented; installation, activation, and end-to-end authorization tests against a real sudo installation are not yet implemented.
 
 
-## 15. Initial installer coordinator — verified staging only
+## 15. Initial installer coordinator and verified staging
 
 `installer/install.py` now coordinates the read-only preflight, existing-account resolution, application-path validation, package checksum/manifest verification, and rendering of the service-unit, trusted identity, and restricted sudoers candidates. It emits an explicit plan listing every intended host path. The default account remains `admin`; another existing non-root account can be selected.
 
 The coordinator requires the exact owner phrase `INSTALL RBP-NAS` before extracting the verified archive and writing candidate files into a new staging directory. This is staging consent only—not consent to install or activate services. Staging is isolated from live host paths and reports `host_modified: false`.
 
-**Deliberate boundary:** the coordinator does not yet copy application files into `/opt`, create `/etc` directories, start a file transaction, run live-path systemd/visudo validators, install packages, reload systemd, activate sudoers, enable/start the service, or perform health checks. Candidate validators currently enforce live configuration-directory ownership/path requirements, so they must be integrated only after a separately reviewed transaction creates candidates at their final paths. Do not interpret a successful staging run as an installed system. Package installation and all service activation remain disabled pending failure-injection/recovery tests and explicit owner approval.
+**Deliberate boundary:** the coordinator can now optionally hand verified staging to the separately confirmed static payload installer described in section 16. It still does not install packages or create a virtual environment, install/validate/activate the systemd unit or sudoers policy, reload systemd, enable/start the service, or perform post-install health checks. Candidate validators currently enforce final configuration-directory ownership/path requirements and must be integrated only after a reviewed transaction installs their candidates. Do not interpret successful staging or static payload installation as a runnable NAS. All service activation remains disabled.
 
 Usage (from a source checkout with a built frontend archive):
 
@@ -163,7 +163,7 @@ Usage (from a source checkout with a built frontend archive):
 The first command prints a read-only plan. The second creates only the isolated staging tree and candidate files.
 
 
-## 13. Transactional static core payload phase
+## 16. Transactional static core payload phase
 
 `installer/payload.py` adds a deliberately limited host-mutation phase after verified archive staging:
 

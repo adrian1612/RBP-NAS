@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faHardDrive, faRotate, faCircleCheck, faCircleExclamation, faPlus, faLock, faRightFromBracket } from "@fortawesome/free-solid-svg-icons";
-import type { Drive, Registration } from "./types";
+import type { Drive, Registration, SystemMetrics } from "./types";
 
 function formatBytes(bytes: number | null) {
   if (bytes === null || !Number.isFinite(bytes) || bytes < 0) return "Unknown size";
@@ -33,6 +33,8 @@ export default function App() {
   const [saving, setSaving] = useState(false);
   const [storageBusy, setStorageBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
+  const [systemMetrics, setSystemMetrics] = useState<SystemMetrics | null>(null);
+  const [systemError, setSystemError] = useState(false);
 
   const loadDrives = useCallback(async () => {
     setLoading(true); setError("");
@@ -47,6 +49,32 @@ export default function App() {
       setError("Can't load NAS storage information. Check that the backend is running.");
     } finally { setLoading(false); }
   }, []);
+
+  useEffect(() => {
+    if (!authenticated) {
+      setSystemMetrics(null);
+      setSystemError(false);
+      return;
+    }
+    let active = true;
+    const refreshSystem = async () => {
+      try {
+        const response = await fetch("/api/system");
+        if (response.status === 401) {
+          if (active) setAuthenticated(false);
+          return;
+        }
+        if (!response.ok) throw new Error("System metrics unavailable");
+        const data = await response.json() as SystemMetrics;
+        if (active) { setSystemMetrics(data); setSystemError(false); }
+      } catch {
+        if (active) setSystemError(true);
+      }
+    };
+    void refreshSystem();
+    const timer = window.setInterval(() => void refreshSystem(), 10000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [authenticated]);
 
   useEffect(() => {
     let active = true;
@@ -172,6 +200,16 @@ export default function App() {
     </form>
   </main>;
 
+  const uptimeLabel = (seconds: number | null) => {
+    if (seconds === null) return "Unavailable";
+    const days = Math.floor(seconds / 86400);
+    const hours = Math.floor((seconds % 86400) / 3600);
+    const minutes = Math.floor((seconds % 3600) / 60);
+    return days > 0 ? `${days}d ${hours}h` : hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`;
+  };
+  const healthLabel = systemError ? "Unavailable" : systemMetrics?.status === "degraded" ? "Attention needed" : systemMetrics?.status === "healthy" ? "Healthy" : "Checking";
+  const healthTone = systemError || systemMetrics?.status === "degraded" ? "bg-amber-50 text-amber-700" : systemMetrics?.status === "healthy" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600";
+
   return <main className="min-h-screen bg-slate-50">
     <header className="border-b border-slate-200 bg-white"><div className="mx-auto flex max-w-5xl items-center justify-between px-5 py-5">
       <div className="flex items-center gap-3"><div className="rounded-xl bg-slate-900 p-3 text-white"><FontAwesomeIcon icon={faHardDrive}/></div><div><h1 className="text-lg font-bold tracking-tight">RBP-NAS</h1><p className="text-xs text-slate-500">Storage manager</p></div></div>
@@ -183,6 +221,22 @@ export default function App() {
       </div>
       {error && <div role="alert" className="mb-4 flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800"><FontAwesomeIcon icon={faCircleExclamation}/>{error}</div>}
       {notice && <div role="status" className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">{notice}</div>}
+      <section aria-label="Server health" className="mb-6 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div><h3 className="font-semibold text-slate-900">Server health</h3><p className="mt-1 text-xs text-slate-500">Live Raspberry Pi system metrics · refreshes every 10 seconds</p></div>
+          <span role="status" className={`rounded-full px-3 py-1 text-xs font-semibold ${healthTone}`}>{healthLabel}</span>
+        </div>
+        <div className="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
+          <div><p className="text-xs text-slate-500">CPU usage</p><p className="mt-1 text-lg font-semibold">{systemMetrics?.cpu_percent == null ? "Sampling…" : `${systemMetrics.cpu_percent}%`}</p></div>
+          <div><p className="text-xs text-slate-500">CPU temperature</p><p className="mt-1 text-lg font-semibold">{systemMetrics?.temperature_c == null ? "Unavailable" : `${systemMetrics.temperature_c}°C`}</p></div>
+          <div><p className="text-xs text-slate-500">Memory</p><p className="mt-1 text-lg font-semibold">{systemMetrics?.memory ? `${systemMetrics.memory.used_percent}%` : "Unavailable"}</p><p className="text-xs text-slate-500">{systemMetrics?.memory ? `${formatBytes(systemMetrics.memory.used_bytes)} / ${formatBytes(systemMetrics.memory.total_bytes)}` : " "}</p></div>
+          <div><p className="text-xs text-slate-500">Root storage</p><p className="mt-1 text-lg font-semibold">{systemMetrics?.root_disk?.used_percent == null ? "Unavailable" : `${systemMetrics.root_disk.used_percent}%`}</p><p className="text-xs text-slate-500">{systemMetrics?.root_disk ? `${formatBytes(systemMetrics.root_disk.used_bytes)} / ${formatBytes(systemMetrics.root_disk.total_bytes)}` : " "}</p></div>
+          <div><p className="text-xs text-slate-500">Uptime</p><p className="mt-1 text-lg font-semibold">{uptimeLabel(systemMetrics?.uptime_seconds ?? null)}</p></div>
+          <div><p className="text-xs text-slate-500">Load average</p><p className="mt-1 text-lg font-semibold">{systemMetrics?.load_average ? systemMetrics.load_average[0].toFixed(2) : "Unavailable"}</p><p className="text-xs text-slate-500">1 minute</p></div>
+        </div>
+        {systemError && <p className="mt-3 text-xs text-amber-700">Unable to retrieve system metrics. The storage manager may still be available.</p>}
+        {!!systemMetrics?.warnings.length && <ul className="mt-3 space-y-1 text-xs text-amber-700">{systemMetrics.warnings.map(warning=><li key={warning}>• {warning}</li>)}</ul>}
+      </section>
       {loading ? <p role="status" className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">Scanning connected drives…</p> :
        drives.length===0 ? <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center"><FontAwesomeIcon icon={faHardDrive} className="text-3xl text-slate-400"/><h3 className="mt-3 font-semibold text-slate-800">No partitions found</h3><p className="mt-1 text-sm text-slate-500">Connect a USB drive, then refresh this page.</p></div> :
        <div className="grid gap-4 md:grid-cols-2">{drives.map((drive,index)=>{

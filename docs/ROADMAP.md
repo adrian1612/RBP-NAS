@@ -40,14 +40,22 @@ The installer must not automatically adopt, mount, format, or modify an attached
 
 **Goal:** decouple service paths from physical drive names and UUIDs.
 
-Deliverables:
+Implemented foundation (metadata-only):
 
-- Define drive, storage-role, dataset, and display-name models.
-- Define a stable role mountpoint convention without breaking current registrations.
-- Add persistent role registry, validation, migration, and backup.
-- Show the service dependencies of each role.
-- Prevent use of the bare mountpoint when the expected UUID is missing or stale.
-- Add tests for role remapping, duplicate assignments, stale devices, and registry recovery.
+- Added a separate schema-versioned logical role registry; existing drive registration records are not rewritten.
+- Added validated role IDs, display names, filesystem UUID references, and relative dataset paths. A drive may back multiple roles.
+- Selected the stable service path convention `/mnt/rbp-nas/roles/<role-id>` without creating those mountpoints or changing current mount behavior.
+- Added authenticated `GET /api/roles` and CSRF-protected `POST /api/roles`; creation requires an existing registered drive.
+- Role listing reports connected/registered state and current mountpoints while clearly marking activation as `metadata-only`.
+- Added registry and API regression tests for path traversal, symlinks, duplicate IDs/names, missing registrations, authentication, CSRF, and metadata-only behavior.
+
+Still required:
+
+- Role remapping/replacement with explicit preview, backup, and rollback.
+- A verified role mount controller that proves UUID and mount identity before exposing the service path.
+- Service dependency records and missing/stale-drive write protection.
+- Versioned registry migration and backup/restore integration.
+- Hardware validation using spare media before any existing live drive is adopted.
 
 Release gate: existing drive registrations and mount behavior remain compatible; no service integration may write to an unverified role.
 

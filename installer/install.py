@@ -89,12 +89,14 @@ def stage_install(plan, archive_path, destination, *, confirmation):
     if destination.exists() or destination.is_symlink():
         raise InstallPlanError("Staging destination must be a new, non-existing directory.")
 
-    staged = archive.extract_verified_archive(
-        archive_path, destination / "package",
-        expected_commit=plan["archive"]["manifest"]["commit"],
-    )
-    candidates = destination / "candidates"
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.mkdir(mode=0o700)
     try:
+        staged = archive.extract_verified_archive(
+            archive_path, destination / "package",
+            expected_commit=plan["archive"]["manifest"]["commit"],
+        )
+        candidates = destination / "candidates"
         candidates.mkdir(mode=0o700)
         (candidates / "rbp-nas.service").write_text(plan["_candidates"]["systemd"], encoding="utf-8")
         (candidates / "identity.json").write_text(plan["_candidates"]["identity"], encoding="utf-8")

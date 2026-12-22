@@ -38,6 +38,20 @@ class RecoveryError(RuntimeError):
 def list_recovery_actions(*, backup_root=DEFAULT_BACKUP_ROOT, effective_uid=None):
     if (os.geteuid() if effective_uid is None else effective_uid) != 0:
         raise RecoveryError("Installer recovery inventory must be run as root.")
+    backup_root = Path(backup_root)
+    if backup_root.is_symlink():
+        raise RecoveryError("Installer transaction backup root must not be a symbolic link.")
+    if not backup_root.exists():
+        parent = backup_root.parent
+        try:
+            parent_info = parent.lstat()
+        except OSError as exc:
+            raise RecoveryError("Installer transaction backup parent is unavailable.") from exc
+        if (not stat.S_ISDIR(parent_info.st_mode) or stat.S_ISLNK(parent_info.st_mode)
+                or parent_info.st_uid != os.geteuid() or stat.S_IMODE(parent_info.st_mode) & 0o022):
+            raise RecoveryError("Installer transaction backup parent ownership or permissions are unsafe.")
+        return {"state": "recovery-inventory", "backup_root": str(backup_root),
+                "transactions": [], "automatic_recovery": "No installer transactions have been recorded."}
     try:
         records = transaction.discover_transactions(backup_root)
     except transaction.TransactionError as exc:

@@ -98,7 +98,9 @@ def _updated_environment(path, listen_address):
     if matches:
         lines = [line for line in lines if not line.startswith("NAS_HOST=")]
     lines.append(f"NAS_HOST={listen_address}")
-    return ("\n".join(lines) + "\n").encode("utf-8"), info
+    return ("
+".join(lines) + "
+").encode("utf-8"), info
 
 
 def _run(runner, command, *, timeout=COMMAND_TIMEOUT, stage="activation"):
@@ -233,7 +235,8 @@ def activate_services(*, username, expected_unit_content, confirmation, listen_a
 
     transaction = FileTransaction(
         backup_root,
-        allowed_roots=(sudoers_live_dir, Path(environment_path).parent),\n        metadata={"purpose": "service-activation", "service": SERVICE_NAME},
+        allowed_roots=(sudoers_live_dir, Path(environment_path).parent),
+        metadata={"purpose": "service-activation", "service": SERVICE_NAME},
     )
     transaction.__enter__()
     daemon_reloaded = False

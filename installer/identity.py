@@ -35,8 +35,8 @@ def resolve_service_identity(username=DEFAULT_USERNAME, *, user_lookup=None, gro
         account = user_lookup(username)
     except KeyError as exc:
         raise IdentityError(f"Linux account '{username}' does not exist; create it explicitly before installation.") from exc
-    if not isinstance(account.pw_name, str) or not NAME_PATTERN.fullmatch(account.pw_name):
-        raise IdentityError("Resolved Linux account name is invalid.")
+    if account.pw_name != username or not isinstance(account.pw_name, str) or not NAME_PATTERN.fullmatch(account.pw_name):
+        raise IdentityError("Resolved Linux account name is invalid or does not match the requested account.")
     if not isinstance(account.pw_uid, int) or account.pw_uid <= 0:
         raise IdentityError("The root or an invalid numeric account ID cannot run the RBP-NAS web service.")
     if not isinstance(account.pw_gid, int) or account.pw_gid < 0:
@@ -106,6 +106,5 @@ def render_systemd_unit(template, identity, app_dir=DEFAULT_APP_DIR):
 
 def render_identity_config(identity):
     """Serialize only the validated username; helpers resolve numeric IDs locally."""
-    if not isinstance(identity, ServiceIdentity):
-        raise IdentityError("A validated service identity is required.")
+    validate_identity(identity)
     return json.dumps({"username": identity.username}, separators=(",", ":")) + "\n"

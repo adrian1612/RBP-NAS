@@ -13,7 +13,7 @@ def make_host(tmp_path, *, memory_mib=1024, free_bytes=2 * 1024**3, ports=""):
     root = tmp_path / "root"
     proc = tmp_path / "proc"
     (root / "etc").mkdir(parents=True)
-    (root / "run/systemd").mkdir(parents=True)
+    (root / "run/systemd/system").mkdir(parents=True)
     (proc / "1").mkdir(parents=True)
     (proc / "device-tree").mkdir(parents=True)
     (root / "etc/os-release").write_text(

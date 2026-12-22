@@ -8,7 +8,7 @@ This document describes the runtime layout. It does not install anything on the 
 - Flask serves the compiled React app and the API from the same origin.
 - The frontend must be built before the service starts.
 - The default listen address is 127.0.0.1. Use 0.0.0.0 only for trusted-LAN access.
-- No Docker, reverse proxy, root process, or storage permissions are required for the current read-only/metadata-only phase.
+- No Docker, reverse proxy, or root web process is required. Privileged storage and Samba changes are delegated to two fixed, narrowly scoped helpers.
 
 ## Environment
 
@@ -41,7 +41,7 @@ For an actual Raspberry Pi deployment, generate secrets locally on the Pi and st
 
 ## Safety boundary
 
-This runtime phase adds no mount, unmount, format, partition, filesystem repair, fstab, or Samba actions. The app only performs read-only discovery and metadata registration. Storage mutation remains blocked until the dedicated privileged helper and its tests are designed.
+The web process remains unprivileged. Mount/unmount and Samba share operations are available in the API, but remain unavailable until their respective helpers are manually installed and narrowly authorized. No formatting, partitioning, filesystem repair, or fstab edits are implemented.
 
 ## Restricted storage helper (not yet installed)
 
@@ -60,3 +60,33 @@ The helper file and its parent directory must remain owned by root and not writa
 Managed mount locations are created only under `/mnt/rbp-nas/<registered-name>`. Supported filesystems are NTFS, exFAT, FAT (vfat), and ext4. The helper does not format, repair, partition, edit fstab, or change Samba. It refuses protected/non-removable/read-only partitions, mismatched UUID/filesystem metadata, already-mounted partitions, and unmounts not located at the expected managed path. Unmount uses a normal `umount`; it never uses force or lazy unmount.
 
 **Important:** This helper is committed as source code only. It has not been installed or granted sudo permission on the Raspberry Pi. Do not enable the API until it has been reviewed and tested with the spare USB drive.
+
+
+## Restricted Samba helper (not yet installed)
+
+The Samba helper manages only a marked RBP-NAS block at the end of /etc/samba/smb.conf. It does not rewrite existing share sections. Before applying a change it:
+
+- Verifies the UUID belongs to one writable removable partition with a supported filesystem.
+- Confirms that the partition is mounted at /mnt/rbp-nas/<registered-name>.
+- Uses a generated section identifier rather than user-provided text.
+- Builds a temporary candidate and validates it with testparm.
+- Creates /etc/samba/smb.conf.rbp-nas.bak on the first successful change.
+- Atomically replaces the configuration and asks Samba to reload it; if reload fails, it restores the prior content.
+
+Install and review the helper manually on the Pi:
+
+    sudo install -o root -g root -m 0755 backend/helpers/rbp-nas-samba /usr/local/libexec/rbp-nas-samba
+
+Add a separate sudoers drop-in using visudo:
+
+    admin ALL=(root) NOPASSWD: /usr/local/libexec/rbp-nas-samba
+
+Validate it:
+
+    sudo visudo -cf /etc/sudoers.d/rbp-nas-samba
+
+The helper and its parent directory must be root-owned and not writable by the web-service account. The service account receives no general Samba or shell permissions. The helper uses testparm and smbcontrol; ensure Samba is installed and these commands are available.
+
+A share is enabled only for a registered mounted drive. Disable its share before unmounting. Existing [FamilyPhotos] and [ExternalDrive] shares are outside the managed block and must remain unchanged.
+
+**Important:** The Samba helper is source code only. It has not been installed, authorized, or run on the Raspberry Pi. The current Samba configuration has not been changed.

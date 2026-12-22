@@ -1,0 +1,77 @@
+# RBP-NAS Installer Design
+
+**Purpose:** Define the supported fresh-install path before adding host-mutating installer code. This document is based on the current `main` implementation and upstream project documentation.
+
+## 1. Supported first-install journey
+
+1. The owner writes **Raspberry Pi OS Lite** to the boot device with Raspberry Pi Imager.
+2. In Imager, the owner sets a hostname, creates the initial Linux account, configures Ethernet/Wi-Fi, and enables SSH.
+3. The owner connects to the Pi and runs one published RBP-NAS install entry point.
+4. The installer performs a read-only preflight and displays the planned changes.
+5. After confirmation, it installs the RBP-NAS core, creates protected configuration/state locations, installs the systemd unit and reviewed privileged helpers, and enables the dashboard.
+6. The owner opens the dashboard from a browser and completes first-run setup.
+7. Integrations are installed or adopted only when selected. Existing services/configuration must be detected and preserved.
+
+Raspberry Pi Imager remains responsible for preparing the operating system and first-boot network/SSH access. RBP-NAS must not attempt to image or repartition the boot device.
+
+## 2. Initial platform scope
+
+- Initial target: Raspberry Pi OS Lite, 64-bit, Debian 13 (Trixie), on explicitly tested Raspberry Pi models.
+- Debian 12 (Bookworm), 32-bit images, and other Debian derivatives are not supported until separately tested and listed in the compatibility matrix.
+- Raspberry Pi 3 Model B is a resource-constrained development target. Installation must be lightweight; indexing and other high-memory work must remain optional and clearly disclosed.
+- The installer must check OS identity/version, architecture, systemd, available disk space, memory, network access, required package manager, and conflicting ports before changing the host.
+- A preflight warning is not an automatic permission to continue. Unsupported combinations must fail closed.
+
+## 3. Required installer properties
+
+- Idempotent: repeated runs converge on the desired RBP-NAS-owned state without duplicating units, users, sudoers entries, or managed configuration.
+- Transaction-aware: back up files before replacement, validate generated configuration, and roll back failed changes where possible.
+- Ownership-aware: maintain a manifest of RBP-NAS-owned packages, files, units, helpers, and configuration. Never overwrite an upstream service configuration simply because a package is present.
+- Safe by default: no formatting, partitioning, filesystem repair, fstab rewrite, data migration, service enrollment, or tailnet-policy change during core installation.
+- Secret-safe: generate persistent secrets locally with restrictive permissions; never print them or store them in the repository.
+- Least privilege: web process remains unprivileged; privileged operations are fixed, validated helper operations, not arbitrary shell execution.
+- Observable: provide a preflight report, install log with secrets redacted, post-install health checks, and actionable recovery instructions.
+- Offline-aware: clearly distinguish required packages and optional integrations that cannot be installed without network access.
+
+## 4. Blocking portability issues found in current code
+
+The current implementation is not yet generic enough to install safely on an arbitrary new Pi:
+
+- `deploy/rbp-nas.service` hardcodes `User=admin`, `Group=admin`, and paths under `/home/admin/apps/rbp-nas`.
+- `backend/helpers/rbp-nas-storage` mounts NTFS/exFAT/FAT filesystems with hardcoded `uid=1000,gid=1000`.
+- `backend/helpers/rbp-nas-samba` hardcodes Samba access as `valid users = admin`.
+- `backend/app/services/drives.py` and the API default to fixed helper paths under `/usr/local/libexec`; the discovery helper is invoked through sudo.
+- `docs/DEPLOYMENT.md` describes a manual installation tied to the existing `admin` account.
+
+Before a public installer is considered safe, define and implement a consistent account and permission model. It must distinguish the unprivileged RBP-NAS application identity from the human/Samba identities allowed to access shares. Do not solve portability by assuming every new Pi has a user named `admin` or that UID/GID 1000 is always the intended storage owner.
+
+## 5. Integration policy
+
+- **Samba:** use distribution packages and systemd; preserve existing `smb.conf` content and shares. Validate candidate configuration with `testparm` before applying it. Only RBP-NAS-managed share sections may be changed.
+- **Syncthing:** detect and adopt an existing instance without replacing its configuration, device ID, folder IDs, or peer relationships. Its upstream documentation distinguishes system and user systemd services; server deployments need a deliberate service model.
+- **Tailscale:** install only when selected and require the owner to authorize enrollment through the official login flow. Never embed auth keys in the installer or silently change tailnet policy.
+- **PiGallery2:** keep optional until its supported deployment model and resource profile are verified for each target. Its official installation documentation recommends Docker and documents ARM64 images; 32-bit ARM images are no longer built. Do not silently introduce Docker into the default platform, which is designed to remain lightweight.
+
+A service already installed on the host is an adoption candidate, not permission to overwrite or restart it.
+
+## 6. Implementation sequence
+
+1. Generalize the service identity, paths, storage ownership, Samba access model, and helper authorization. Add regression tests for non-`admin` users and non-1000 UID/GID.
+2. Implement a read-only preflight tool and test it in CI.
+3. Implement the idempotent core installer and uninstall/recovery safeguards.
+4. Implement first-run state and browser setup wizard.
+5. Add one integration adapter at a time, with documentation-derived contracts and tests.
+6. Validate the full journey on clean disposable OS images and spare drives before publishing a compatibility claim.
+
+## 7. Upstream documentation
+
+- [Raspberry Pi OS documentation](https://www.raspberrypi.com/documentation/computers/os.html)
+- [Raspberry Pi headless setup](https://www.raspberrypi.com/documentation/computers/getting-started.html)
+- [Raspberry Pi Imager and OS customisation](https://www.raspberrypi.com/documentation/computers/imager.html)
+- [Syncthing configuration locations](https://docs.syncthing.net/users/config.html)
+- [Syncthing automatic startup and systemd](https://docs.syncthing.net/users/autostart.html)
+- [Tailscale Linux installation](https://tailscale.com/docs/install/linux)
+- [PiGallery2 installation and architecture support](https://bpatrik.github.io/pigallery2/setup/docker/)
+- [Samba testparm reference](https://www.samba.org/samba/samba/docs/man/manpages/testparm.1.html)
+
+These references describe upstream behavior. RBP-NAS must still test the exact package versions, service units, architectures, and resource use that it ships.

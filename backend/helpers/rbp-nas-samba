@@ -152,6 +152,22 @@ def restore_original(content):
             os.unlink(temp_name)
 
 
+def failure_detail(exc):
+    """Return actionable, bounded diagnostics for the authenticated NAS operator."""
+    if isinstance(exc, Refusal):
+        return str(exc)
+    if isinstance(exc, subprocess.CalledProcessError):
+        detail = (exc.stderr or exc.stdout or "").strip()
+        if detail:
+            return detail[-500:]
+        command = exc.cmd[0] if isinstance(exc.cmd, (list, tuple)) and exc.cmd else "Samba command"
+        return f"{Path(command).name} exited with status {exc.returncode}."
+    if isinstance(exc, subprocess.TimeoutExpired):
+        command = exc.cmd[0] if isinstance(exc.cmd, (list, tuple)) and exc.cmd else "Samba command"
+        return f"{Path(command).name} timed out."
+    return f"{type(exc).__name__}: {str(exc)}"[:500]
+
+
 def main(argv):
     if os.geteuid() != 0:
         raise Refusal("This helper must be run with its restricted root permission.")
@@ -206,5 +222,5 @@ if __name__ == "__main__":
     try:
         main(sys.argv[1:])
     except (Refusal, OSError, subprocess.SubprocessError, ValueError) as exc:
-        print(str(exc) if isinstance(exc, Refusal) else "Samba share operation failed.", file=sys.stderr)
+        print(failure_detail(exc), file=sys.stderr)
         sys.exit(1)

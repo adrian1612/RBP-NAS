@@ -67,13 +67,13 @@ def _temperature():
             is_cpu = False
         candidates.append((not is_cpu, path))
     fallback = None
-    for _, path in sorted(candidates):
+    for is_not_cpu, path in sorted(candidates):
         try:
             with open(path, "r", encoding="ascii") as handle:
                 raw = int(handle.read().strip())
             value = raw / 1000 if raw >= 1000 else float(raw)
             if -20 <= value <= 150:
-                if not _:
+                if not is_not_cpu:
                     return round(value, 1)
                 if fallback is None:
                     fallback = round(value, 1)

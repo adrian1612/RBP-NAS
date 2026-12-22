@@ -84,3 +84,19 @@ it("enables a network share for a mounted registered drive", async () => {
   expect(post?.[1]?.headers["X-CSRF-Token"]).toBe("csrf-token");
   expect(JSON.parse(post?.[1]?.body as string)).toEqual({uuid:"uuid-1"});
 });
+
+
+describe("sign out",()=>{
+ it("does not claim sign-out when the server rejects the request",async()=>{
+  const f=vi.fn()
+   .mockResolvedValueOnce(authenticatedSession)
+   .mockResolvedValueOnce({ok:true,json:async()=>({drives:[usb]})})
+   .mockResolvedValueOnce({ok:true,json:async()=>({registrations:[]})})
+   .mockResolvedValueOnce({ok:false,status:503});
+  vi.stubGlobal("fetch",f);
+  render(<App/>);
+  fireEvent.click(await screen.findByRole("button",{name:/sign out/i}));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Unable to sign out");
+  expect(screen.getByRole("button",{name:/sign out/i})).toBeInTheDocument();
+ });
+});

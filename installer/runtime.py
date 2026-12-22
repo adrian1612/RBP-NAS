@@ -154,7 +154,7 @@ def provision_runtime(service_identity, *, app_dir="/opt/rbp-nas",
                     "Existing runtime belongs to a different account or dependency set; automatic runtime upgrades are not supported."
                 )
             version = existing_manifest.get("python_version")
-            if not isinstance(version, str) or not re.fullmatch(r"\\d+\\.\\d+\\.\\d+", version):
+            if not isinstance(version, str) or not re.fullmatch(r"\d+\.\d+\.\d+", version):
                 raise RuntimeProvisionError("Existing runtime manifest has an invalid Python version.")
             python = final / "bin/python"
             if not (python.is_file() and (python.resolve() == Path(SYSTEM_PYTHON).resolve()

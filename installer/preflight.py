@@ -15,13 +15,7 @@ from pathlib import Path
 MIN_MEMORY_BYTES = 512 * 1024 * 1024
 MIN_FREE_BYTES = 1024 * 1024 * 1024
 DASHBOARD_PORT = 5000
-KNOWN_SERVICES = (
-    "smbd.service",
-    "samba.service",
-    "syncthing@admin.service",
-    "tailscaled.service",
-    "pigallery2.service",
-)
+KNOWN_SERVICE_PATTERNS = ("smbd.service", "samba.service", "syncthing@", "tailscaled.service", "pigallery2.service")
 
 
 def read_os_release(path):
@@ -166,7 +160,7 @@ def collect_preflight(
     checks.append(result("network", "Network access", "pass" if network_ok else "fail", network_detail))
 
     model = ""
-    for candidate in (proc / "device-tree/model", proc / "device-tree/model".replace("/", "device-tree/model")):
+    for candidate in (proc / "device-tree/model",):
         try:
             model = candidate.read_bytes().decode("utf-8", errors="replace").strip("\x00\n ")
             if model:
@@ -196,10 +190,12 @@ def collect_preflight(
         checks.append(result("dashboard_port", "Dashboard port", "warn", "The ss utility is unavailable; dashboard port availability could not be verified.", blocking=False))
 
     detected_services = []
-    for unit in KNOWN_SERVICES:
-        state = command_fn(["systemctl", "is-active", unit])
-        if state and state.returncode == 0 and state.stdout.strip() == "active":
-            detected_services.append(unit)
+    active_units = command_fn(["systemctl", "list-units", "--type=service", "--state=active", "--no-legend"])
+    if active_units and active_units.returncode == 0:
+        for line in active_units.stdout.splitlines():
+            fields = line.split()
+            if fields and any(fields[0].startswith(pattern) for pattern in KNOWN_SERVICE_PATTERNS):
+                detected_services.append(fields[0])
     if detected_services:
         checks.append(result("existing_services", "Existing services", "warn", "Active services detected (adoption candidates; no configuration will be changed during preflight): " + ", ".join(detected_services), blocking=False))
     else:

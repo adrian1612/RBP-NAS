@@ -173,8 +173,6 @@ def activate_services(*, username, expected_unit_content, confirmation, listen_a
     live_policy = sudoers_live_dir / SUDOERS_NAME
     _safe_regular_file(unit, expected_mode=0o644)
     _safe_regular_file(candidate, expected_mode=SUDOERS_MODE)
-    if live_policy.exists() or live_policy.is_symlink():
-        raise ActivationError("An RBP-NAS sudoers policy already exists; refusing to overwrite it.")
     if candidate.read_text(encoding="utf-8") != sudoers.render_sudoers_policy(username):
         raise ActivationError("Private sudoers candidate does not match the fixed least-privilege policy.")
     if not isinstance(expected_unit_content, str) or not expected_unit_content.strip():
@@ -183,6 +181,46 @@ def activate_services(*, username, expected_unit_content, confirmation, listen_a
     if unit_text != expected_unit_content:
         raise ActivationError("Installed systemd unit differs from the verified rendered candidate.")
     env_content, env_info = _updated_environment(environment_path, listen_address)
+
+    if live_policy.exists() or live_policy.is_symlink():
+        try:
+            policy_info = live_policy.lstat()
+            if (not stat.S_ISREG(policy_info.st_mode) or stat.S_ISLNK(policy_info.st_mode)
+                    or policy_info.st_uid != os.geteuid()
+                    or stat.S_IMODE(policy_info.st_mode) != SUDOERS_MODE):
+                raise ActivationError("An existing RBP-NAS sudoers policy has unsafe type, ownership, or permissions.")
+            if live_policy.read_bytes() != candidate.read_bytes():
+                raise ActivationError("An existing RBP-NAS sudoers policy differs from the verified candidate; refusing to overwrite.")
+            if Path(environment_path).read_bytes() != env_content:
+                raise ActivationError("An existing active installation has a different runtime bind configuration; refusing to overwrite.")
+        except ActivationError:
+            raise
+        except OSError as exc:
+            raise ActivationError("Existing activation state cannot be safely verified.") from exc
+        try:
+            _run(runner, [validators.VISUDO, "-cf", str(live_policy)], stage="Existing live sudoers validation")
+            for command in _sudo_checks(username):
+                _run(runner, command, stage="Existing restricted helper authorization check")
+            _run(runner, [SYSTEMCTL, "is-enabled", "--quiet", SERVICE_NAME], stage="existing service enabled-state verification")
+            _run(runner, [SYSTEMCTL, "is-active", "--quiet", SERVICE_NAME], stage="existing service active-state verification")
+            health_host = f"[{listen_address}]" if ":" in listen_address else listen_address
+            _check_health(health_checker, f"http://{health_host}:5000/api/health")
+        except ActivationError as exc:
+            raise ActivationError(
+                f"An RBP-NAS activation already exists but is not fully enabled, active, and healthy; "
+                f"automatic repair is disabled. {exc}"
+            ) from exc
+        return {
+            "state": "service-already-active-and-healthy",
+            "service": SERVICE_NAME, "service_user": username,
+            "listen_address": listen_address,
+            "health_endpoint": f"http://{health_host}:5000/api/health",
+            "sudoers_policy": str(live_policy),
+            "sudoers_permissions_checked": len(_sudo_checks(username)),
+            "host_modified": False, "systemd_reloaded": False,
+            "service_enabled": True, "service_started": True,
+            "health_verified": True,
+        }
 
     health_host = f"[{listen_address}]" if ":" in listen_address else listen_address
     health_url = f"http://{health_host}:5000/api/health"

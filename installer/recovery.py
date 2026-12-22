@@ -3,6 +3,9 @@ import argparse
 import json
 import os
 import re
+import shutil
+import stat
+import subprocess
 import sys
 from pathlib import Path
 
@@ -23,6 +26,9 @@ RECOVERY_ALLOWED_ROOTS = {
     "/var/lib/rbp-nas-installer-candidates",
 }
 TRANSACTION_ID_PATTERN = re.compile(r"^[0-9a-f]{32}$")
+SYSTEMCTL = "/usr/bin/systemctl"
+DEFAULT_RUNTIME_PATH = Path("/opt/rbp-nas/backend/.venv")
+RECOVERY_COMMAND_TIMEOUT = 30
 
 
 class RecoveryError(RuntimeError):
@@ -56,7 +62,7 @@ def list_recovery_actions(*, backup_root=DEFAULT_BACKUP_ROOT, effective_uid=None
 
 
 def rollback_transaction(transaction_id, *, confirmation, backup_root=DEFAULT_BACKUP_ROOT,
-                         effective_uid=None):
+                         effective_uid=None, runner=subprocess.run):
     if (os.geteuid() if effective_uid is None else effective_uid) != 0:
         raise RecoveryError("Transaction recovery must be run as root.")
     if not isinstance(transaction_id, str) or not TRANSACTION_ID_PATTERN.fullmatch(transaction_id):

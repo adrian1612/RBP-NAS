@@ -24,7 +24,7 @@ def make_archive(tmp_path, members=None, *, special=None):
     }
     members = members if members is not None else {
         "rbp-nas/manifest.json": json.dumps(manifest).encode(),
-        "rbp-nas/backend/run.py": b"print('hello')\\n",
+        "rbp-nas/backend/run.py": b"print('hello')",
     }
     with tarfile.open(archive_path, "w:gz") as archive:
         for name, content in members.items():
@@ -39,7 +39,7 @@ def make_archive(tmp_path, members=None, *, special=None):
             archive.addfile(info)
     digest = hashlib.sha256(archive_path.read_bytes()).hexdigest()
     checksum_path = tmp_path / "rbp-nas.tar.gz.sha256"
-    checksum_path.write_text(f"{digest}  {archive_path.name}\\n", encoding="ascii")
+    checksum_path.write_text(f"{digest}  {archive_path.name}" + chr(10), encoding="ascii")
     return archive_path, checksum_path
 
 
@@ -60,7 +60,7 @@ def test_rejects_modified_archive(tmp_path):
 
 @pytest.mark.parametrize("name", [
     "../escape", "/absolute", "rbp-nas/../../escape",
-    "rbp-nas\\\\escape", "other/file",
+    "rbp-nas\\escape", "other/file",
 ])
 def test_rejects_unsafe_member_paths(tmp_path, name):
     manifest = json.dumps({
@@ -77,7 +77,7 @@ def test_rejects_unsafe_member_paths(tmp_path, name):
 def test_rejects_symlink_member(tmp_path):
     path, checksum = make_archive(tmp_path, special=("rbp-nas/link", tarfile.SYMTYPE))
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
-    checksum.write_text(f"{digest}  {path.name}\\n", encoding="ascii")
+    checksum.write_text(f"{digest}  {path.name}" + chr(10), encoding="ascii")
     with pytest.raises(archive_module.ArchiveError, match="link or special"):
         archive_module.verify_archive(path, checksum)
 
@@ -103,7 +103,7 @@ def test_rejects_duplicate_archive_paths(tmp_path):
             info.size = len(content)
             archive.addfile(info, io.BytesIO(content))
     checksum.write_text(
-        f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\\n",
+        f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}" + chr(10),
         encoding="ascii",
     )
     with pytest.raises(archive_module.ArchiveError, match="duplicate"):
@@ -115,7 +115,7 @@ def test_extracts_only_after_verification_into_new_staging_directory(tmp_path):
     destination = tmp_path / "stage"
     result = archive_module.extract_verified_archive(path, destination, checksum)
     assert result["manifest"]["product"] == "RBP-NAS"
-    assert (destination / "rbp-nas/backend/run.py").read_bytes() == b"print('hello')\\n"
+    assert (destination / "rbp-nas/backend/run.py").read_bytes() == b"print('hello')"
     assert not (destination / "escape").exists()
 
 

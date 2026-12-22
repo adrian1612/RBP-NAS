@@ -96,5 +96,9 @@ def test_corrupt_existing_credential_store_cannot_be_reinitialized(tmp_path):
     response = client.post("/api/setup", json={
         "password": "correct horse battery", "confirmation": "correct horse battery",
     }, headers={"X-CSRF-Token": session["csrfToken"]})
-    assert response.status_code == 503
+    assert response.status_code == 409
+    csrf = client.get("/api/session").get_json()["csrfToken"]
+    login = client.post("/api/login", json={"password": "correct horse battery"},
+                        headers={"X-CSRF-Token": csrf})
+    assert login.status_code == 503
     assert auth_file.read_text() == "not-json"

@@ -191,6 +191,11 @@ def stage_install(plan, archive_path, destination, *, confirmation):
             return {
                 "state": "staging-already-current",
                 "staging_directory": str(destination),
+                "package": {
+                    "staging_directory": str(package_dir),
+                    "sha256": plan["archive"]["sha256"],
+                    "manifest": plan["archive"]["manifest"],
+                },
                 "host_modified": False,
                 "activation_performed": False,
             }

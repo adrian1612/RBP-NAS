@@ -45,7 +45,7 @@ def mock_runtime_commands(monkeypatch, *, fail_call=None):
             (stage / "bin/python").chmod(0o755)
         if fail_call == len(calls):
             return SimpleNamespace(returncode=1, stdout="", stderr="injected failure")
-        output = "3.13.1\n" if "-c" in command else ""
+        output = ("Flask==3.0.0\npip==24.0\n" if "freeze" in command else ("3.13.1\n" if "-c" in command else ""))
         return SimpleNamespace(returncode=0, stdout=output, stderr="")
 
     monkeypatch.setattr(runtime.subprocess, "run", fake_run)
@@ -67,6 +67,7 @@ def test_runtime_provisions_as_selected_user_and_records_manifest(tmp_path, monk
     manifest = json.loads((config / "runtime-manifest.json").read_text())
     assert manifest["service_uid"] == service_identity().uid
     assert manifest["python_version"] == "3.13.1"
+    assert manifest["installed_packages"] == ["Flask==3.0.0", "pip==24.0"]
     env_file = config / "rbp-nas.env"
     env_text = env_file.read_text()
     assert "NAS_SECRET_KEY=" in env_text
@@ -74,7 +75,7 @@ def test_runtime_provisions_as_selected_user_and_records_manifest(tmp_path, monk
     assert "NAS_REGISTRY_PATH=" in env_text
     assert "NAS_AUTH_FILE=" in env_text
     assert stat.S_IMODE(env_file.stat().st_mode) == 0o640
-    assert len(calls) == 4
+    assert len(calls) == 5
     assert all(call[0] == sys.executable and "--user" in call for call in calls)
 
 
@@ -105,9 +106,30 @@ def test_identical_runtime_rerun_verifies_and_does_not_rotate_secrets(tmp_path, 
     assert second["state"] == "runtime-already-current"
     assert second["host_modified"] is False
     assert (config / "rbp-nas.env").read_text() == secret_before
-    assert len(calls) == 2
+    assert len(calls) == 3
     assert any("pip" in call for call in calls)
+    assert any("freeze" in call for call in calls)
     assert any("-c" in call for call in calls)
+
+
+def test_runtime_rerun_refuses_modified_installed_package_inventory(tmp_path, monkeypatch):
+    app, backend, config, backup = setup_runtime_tree(tmp_path)
+    state_dir = backup.parent / "rbp-nas"
+    mock_runtime_commands(monkeypatch)
+    runtime.provision_runtime(
+        service_identity(), app_dir=app, config_dir=config, state_dir=state_dir, backup_root=backup,
+    )
+    def changed_inventory(command, **kwargs):
+        if "freeze" in command:
+            return SimpleNamespace(returncode=0, stdout="Flask==99.0.0\npip==24.0\n", stderr="")
+        if "-c" in command:
+            return SimpleNamespace(returncode=0, stdout="3.13.1\n", stderr="")
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+    monkeypatch.setattr(runtime.subprocess, "run", changed_inventory)
+    with pytest.raises(runtime.RuntimeProvisionError, match="package inventory differs"):
+        runtime.provision_runtime(
+            service_identity(), app_dir=app, config_dir=config, state_dir=state_dir, backup_root=backup,
+        )
 
 
 def test_runtime_rerun_refuses_changed_requirements_without_mutation(tmp_path, monkeypatch):

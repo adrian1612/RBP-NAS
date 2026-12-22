@@ -56,9 +56,10 @@ def mock_runtime_commands(monkeypatch, *, fail_call=None):
 
 def test_runtime_provisions_as_selected_user_and_records_manifest(tmp_path, monkeypatch):
     app, backend, config, backup = setup_runtime_tree(tmp_path)
+    state_dir = backup.parent / "rbp-nas"
     calls = mock_runtime_commands(monkeypatch)
     result = runtime.provision_runtime(
-        service_identity(), app_dir=app, config_dir=config, backup_root=backup,
+        service_identity(), app_dir=app, config_dir=config, state_dir=state_dir, backup_root=backup,
     )
     assert result["state"] == "runtime-provisioned"
     assert result["service_user"] == service_identity().username

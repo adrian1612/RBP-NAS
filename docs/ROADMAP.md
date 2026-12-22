@@ -171,3 +171,10 @@ Installer progress: checksum-verified archive staging and durable write-ahead fi
 - Implemented: `installer/install.py` performs read-only preflight, resolves the selected existing account, verifies the deployment archive, renders the systemd/identity/sudoers candidates, and prints a host-change plan.
 - Implemented: exact owner confirmation gates isolated package extraction and candidate rendering. This creates staging files only; it does not alter live host paths or activate services.
 - Not implemented: transactional installation into final paths, live candidate validation, package operations, sudoers/systemd activation, service health checks, or automatic rollback across activation. A staged package is not an installation.
+
+
+### Transactional static core payload milestone
+
+- Implemented: `installer/payload.py` installs the verified static application tree, fixed storage/Samba helpers, username-only trusted identity file, and an ownership/hash manifest using the durable file/directory transaction journal.
+- Implemented: the payload phase requires root execution and a separate exact owner confirmation, rejects existing app/helper/config destinations instead of merging or overwriting, syntax-checks privileged helpers before mutation, and rolls back injected failures.
+- Not implemented: runtime dependency/virtualenv provisioning, final systemd and sudoers candidate installation/validation, sudoers activation, daemon reload, service enable/start, post-install health checks, and full rerun/idempotency behavior. This milestone does not produce an active dashboard and is not a complete installer.

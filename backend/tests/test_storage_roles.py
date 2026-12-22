@@ -1,6 +1,7 @@
 import json
 import os
 import stat
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -90,3 +91,19 @@ def test_persisted_path_traversal_fails_closed(tmp_path):
     }]}), encoding="utf-8")
     with pytest.raises(RoleRegistryError):
         StorageRoleRegistry(path).list()
+
+
+def test_concurrent_role_creation_cannot_overwrite_another_role(tmp_path):
+    registry = StorageRoleRegistry(tmp_path / "roles.json")
+
+    def create(name):
+        try:
+            registry.create(role_id="shared-role", name=name, uuid="u1", filesystem="ntfs")
+            return "created"
+        except RoleConflict:
+            return "conflict"
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(create, ["First Role", "Second Role"]))
+    assert sorted(results) == ["conflict", "created"]
+    assert len(registry.list()) == 1

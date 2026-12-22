@@ -9,7 +9,8 @@ function mockLoad(drives=[usb],registrations=[]){
  vi.stubGlobal("fetch",vi.fn()
   .mockResolvedValueOnce({ok:true,json:async()=>({authenticated:true,csrfToken:"csrf-token"})})
   .mockResolvedValueOnce({ok:true,json:async()=>({drives})})
-  .mockResolvedValueOnce({ok:true,json:async()=>({registrations})})\n  .mockResolvedValueOnce({ok:true,json:async()=>({status:"healthy",cpu_percent:null,temperature_c:null,memory:null,root_disk:null,uptime_seconds:null,load_average:null,warnings:[]})}));
+  .mockResolvedValueOnce({ok:true,json:async()=>({registrations})})
+  .mockResolvedValueOnce({ok:true,json:async()=>({status:"healthy",cpu_percent:null,temperature_c:null,memory:null,root_disk:null,uptime_seconds:null,load_average:null,warnings:[]})}));
 }
 describe("NAS dashboard",()=>{
  it("shows a password prompt when signed out",async()=>{
@@ -26,7 +27,7 @@ describe("NAS dashboard",()=>{
   const f=vi.fn()
    .mockResolvedValueOnce(authenticatedSession)
    .mockResolvedValueOnce({ok:true,json:async()=>({drives:[usb]})})
-   .mockResolvedValueOnce({ok:true,json:async()=>({registrations:[]})})\n   .mockResolvedValueOnce({ok:true,json:async()=>({status:"healthy",cpu_percent:null,temperature_c:null,memory:null,root_disk:null,uptime_seconds:null,load_average:null,warnings:[]})})
+   .mockResolvedValueOnce({ok:true,json:async()=>({registrations:[]})})
    .mockResolvedValueOnce({ok:true,json:async()=>metrics});
   vi.stubGlobal("fetch",f);
   render(<App/>);
@@ -46,7 +47,8 @@ describe("NAS dashboard",()=>{
   const f=vi.fn()
    .mockResolvedValueOnce(authenticatedSession)
    .mockResolvedValueOnce({ok:true,json:async()=>({drives:[usb]})})
-   .mockResolvedValueOnce({ok:true,json:async()=>({registrations:[]})})\n   .mockResolvedValueOnce({ok:true,json:async()=>({status:"healthy",cpu_percent:null,temperature_c:null,memory:null,root_disk:null,uptime_seconds:null,load_average:null,warnings:[]})})
+   .mockResolvedValueOnce({ok:true,json:async()=>({registrations:[]})})
+   .mockResolvedValueOnce({ok:true,json:async()=>({status:"healthy",cpu_percent:null,temperature_c:null,memory:null,root_disk:null,uptime_seconds:null,load_average:null,warnings:[]})})
    .mockResolvedValueOnce({ok:true,json:async()=>({registration:{uuid:"uuid-1",name:"Spare USB"}})})
    .mockResolvedValueOnce({ok:true,json:async()=>({drives:[usb]})})
    .mockResolvedValueOnce({ok:true,json:async()=>({registrations:[{uuid:"uuid-1",name:"Spare USB"}]})});
@@ -68,6 +70,7 @@ describe("NAS dashboard",()=>{
    .mockResolvedValueOnce(authenticatedSession)
    .mockResolvedValueOnce({ok:true,json:async()=>({drives:[usb]})})
    .mockResolvedValueOnce({ok:true,json:async()=>({registrations:[{uuid:"uuid-1",name:"Spare USB"}]})})
+   .mockResolvedValueOnce({ok:true,json:async()=>({status:"healthy",cpu_percent:null,temperature_c:null,memory:null,root_disk:null,uptime_seconds:null,load_average:null,warnings:[]})})
    .mockResolvedValueOnce({ok:true,json:async()=>({message:"Drive mounted."})})
    .mockResolvedValueOnce({ok:true,json:async()=>({drives:[mounted]})})
    .mockResolvedValueOnce({ok:true,json:async()=>({registrations:[{uuid:"uuid-1",name:"Spare USB"}]})});
@@ -89,6 +92,7 @@ it("enables a network share for a mounted registered drive", async () => {
     .mockResolvedValueOnce(authenticatedSession)
     .mockResolvedValueOnce({ok:true,json:async()=>({drives:[mounted]})})
     .mockResolvedValueOnce({ok:true,json:async()=>({registrations:[{uuid:"uuid-1",name:"Spare USB",share_enabled:false,share_name:"RBP-NAS-ABC123"}]})})
+    .mockResolvedValueOnce({ok:true,json:async()=>({status:"healthy",cpu_percent:null,temperature_c:null,memory:null,root_disk:null,uptime_seconds:null,load_average:null,warnings:[]})})
     .mockResolvedValueOnce({ok:true,json:async()=>({message:"Network share enabled."})})
     .mockResolvedValueOnce({ok:true,json:async()=>({drives:[mounted]})})
     .mockResolvedValueOnce({ok:true,json:async()=>({registrations:[{uuid:"uuid-1",name:"Spare USB",share_enabled:true,share_name:"RBP-NAS-ABC123"}]})});
@@ -109,7 +113,8 @@ describe("sign out",()=>{
   const f=vi.fn()
    .mockResolvedValueOnce(authenticatedSession)
    .mockResolvedValueOnce({ok:true,json:async()=>({drives:[usb]})})
-   .mockResolvedValueOnce({ok:true,json:async()=>({registrations:[]})})\n   .mockResolvedValueOnce({ok:true,json:async()=>({status:"healthy",cpu_percent:null,temperature_c:null,memory:null,root_disk:null,uptime_seconds:null,load_average:null,warnings:[]})})
+   .mockResolvedValueOnce({ok:true,json:async()=>({registrations:[]})})
+   .mockResolvedValueOnce({ok:true,json:async()=>({status:"healthy",cpu_percent:null,temperature_c:null,memory:null,root_disk:null,uptime_seconds:null,load_average:null,warnings:[]})})
    .mockResolvedValueOnce({ok:false,status:503});
   vi.stubGlobal("fetch",f);
   render(<App/>);

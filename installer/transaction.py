@@ -353,6 +353,7 @@ def discover_transactions(backup_root):
                 "transaction_id": record["transaction_id"],
                 "state": record["state"],
                 "schema": record["schema"],
+                "purpose": record.get("metadata", {}).get("purpose", "legacy"),
                 "targets": targets,
                 "recovery_supported": supported,
                 "reason": None if supported else "Legacy journal has no durable target allowlist; automatic recovery is disabled.",

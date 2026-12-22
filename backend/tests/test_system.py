@@ -90,3 +90,60 @@ def test_temperature_falls_back_to_available_sensor(monkeypatch):
 
     monkeypatch.setattr("builtins.open", fake_open)
     assert system._temperature() == 44.0
+
+
+def test_power_status_decodes_current_and_historical_flags(monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(system.shutil, "which", lambda _: "/usr/bin/vcgencmd")
+    monkeypatch.setattr(system.subprocess, "run", lambda *a, **k: SimpleNamespace(
+        returncode=0, stdout="throttled=0x50005\n"
+    ))
+    result = system._power_status()
+    assert result["available"] is True
+    assert result["undervoltage_now"] is True
+    assert result["undervoltage_occurred"] is True
+    assert result["throttling_now"] is True
+    assert result["throttling_occurred"] is True
+    assert result["frequency_capped_now"] is False
+
+
+def test_power_status_is_unavailable_when_vcgencmd_missing(monkeypatch):
+    monkeypatch.setattr(system.shutil, "which", lambda _: None)
+    result = system._power_status()
+    assert result["available"] is False
+    assert result["raw"] is None
+    assert result["undervoltage_now"] is False
+
+
+def test_power_status_handles_command_failure_and_malformed_output(monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(system.shutil, "which", lambda _: "/usr/bin/vcgencmd")
+    monkeypatch.setattr(system.subprocess, "run", lambda *a, **k: SimpleNamespace(
+        returncode=1, stdout=""
+    ))
+    assert system._power_status()["available"] is False
+    monkeypatch.setattr(system.subprocess, "run", lambda *a, **k: SimpleNamespace(
+        returncode=0, stdout="not a throttle result"
+    ))
+    assert system._power_status()["available"] is False
+
+
+def test_power_events_add_warnings_without_shell_or_privilege(monkeypatch):
+    monkeypatch.setattr(system, "_cpu_usage", lambda: None)
+    monkeypatch.setattr(system, "_temperature", lambda: None)
+    monkeypatch.setattr(system, "_memory", lambda: None)
+    monkeypatch.setattr(system, "_uptime", lambda: 100)
+    monkeypatch.setattr(system, "_power_status", lambda: {
+        "available": True, "raw": "0x00010001",
+        "undervoltage_now": True, "undervoltage_occurred": True,
+        "throttling_now": False, "throttling_occurred": False,
+        "frequency_capped_now": False, "frequency_capped_occurred": False,
+        "soft_temp_limit_now": False, "soft_temp_limit_occurred": False,
+    })
+    monkeypatch.setattr(system.shutil, "disk_usage", lambda _: (_ for _ in ()).throw(OSError()))
+    monkeypatch.setattr(system.os, "getloadavg", lambda: (_ for _ in ()).throw(OSError()))
+    result = system.collect_system_metrics()
+    assert result["status"] == "degraded"
+    assert "Power supply undervoltage is happening now" in result["warnings"]

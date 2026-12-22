@@ -22,6 +22,14 @@ def _transaction(tmp_path):
     return tx, target, backup_root, managed
 
 
+def test_recovery_inventory_is_empty_before_first_transaction(tmp_path):
+    backup_root = tmp_path / "backups"
+    result = recovery.list_recovery_actions(backup_root=backup_root, effective_uid=0)
+    assert result["state"] == "recovery-inventory"
+    assert result["transactions"] == []
+    assert not backup_root.exists()
+
+
 def test_recovery_inventory_is_read_only_and_lists_targets(tmp_path, monkeypatch):
     tx, target, backup_root, managed = _transaction(tmp_path)
     monkeypatch.setattr(recovery, "RECOVERY_ALLOWED_ROOTS", {str(managed)})

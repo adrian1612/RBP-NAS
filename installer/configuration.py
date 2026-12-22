@@ -30,7 +30,7 @@ def _safe_directory(path):
 
 def install_configuration_candidates(systemd_content, sudoers_content, *, confirmation,
                                       systemd_dir=validators.SYSTEMD_UNIT_DIR,
-                                      sudoers_dir=validators.SUDOERS_DIR,
+                                      sudoers_dir=validators.SUDOERS_CANDIDATE_DIR,
                                       backup_root="/var/lib/rbp-nas-installer-backups"):
     """Transactionally install both candidates and validate before committing."""
     if confirmation != "INSTALL RBP-NAS CONFIGURATION":
@@ -47,7 +47,16 @@ def install_configuration_candidates(systemd_content, sudoers_content, *, confir
         raise ConfigurationInstallError("Sudoers candidate exceeds the size limit.")
 
     systemd_dir = _safe_directory(systemd_dir)
-    sudoers_dir = _safe_directory(sudoers_dir)
+    sudoers_dir = Path(os.path.abspath(sudoers_dir))
+    candidate_root = sudoers_dir.parent.parent
+    candidate_parent = sudoers_dir.parent
+    _safe_directory(candidate_root)
+    if candidate_parent.exists():
+        _safe_directory(candidate_parent)
+    if sudoers_dir.exists():
+        _safe_directory(sudoers_dir)
+        if stat.S_IMODE(sudoers_dir.stat().st_mode) & 0o077:
+            raise ConfigurationInstallError("Private sudoers candidate directory must not be accessible by group or other users.")
     unit = systemd_dir / "rbp-nas.service"
     policy = sudoers_dir / "rbp-nas"
     if any(path.exists() or path.is_symlink() for path in (unit, policy)):
@@ -57,8 +66,12 @@ def install_configuration_candidates(systemd_content, sudoers_content, *, confir
 
     try:
         with FileTransaction(
-            backup_root, allowed_roots=(systemd_dir, sudoers_dir),
+            backup_root, allowed_roots=(systemd_dir, candidate_root),
         ) as transaction:
+            if not candidate_parent.exists():
+                transaction.create_directory(candidate_parent, mode=0o700)
+            if not sudoers_dir.exists():
+                transaction.create_directory(sudoers_dir, mode=0o700)
             transaction.replace_file(unit, systemd_content.encode("utf-8"), mode=0o644)
             systemd_result = validators.validate_systemd_candidate(unit)
             transaction.replace_file(policy, sudoers_content.encode("utf-8"), mode=0o440)
@@ -72,7 +85,7 @@ def install_configuration_candidates(systemd_content, sudoers_content, *, confir
     return {
         "state": "configuration-installed-and-validated-inactive",
         "systemd_unit": str(unit),
-        "sudoers_policy": str(policy),
+        "sudoers_candidate": str(policy),
         "systemd_validation": systemd_result,
         "sudoers_validation": sudoers_result,
         "backup": backup,

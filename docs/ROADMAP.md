@@ -161,3 +161,6 @@ Before describing RBP-NAS as ready for other Raspberry Pi owners, verify the ful
 - Run backend tests, frontend tests, and production build after relevant changes.
 - Use the spare Ultra drive for hardware tests. Preserve the Seagate data drive.
 - Never claim completion from a code change alone; report test, CI, and hardware verification separately.
+
+
+Installer progress: checksum-verified archive staging and rollback-capable regular-file transaction primitives are implemented with regression tests. The actual host installer remains unimplemented; crash recovery, directory ownership tracking, package operations, systemd/sudoers validation, explicit owner confirmation, and post-install verification remain required.

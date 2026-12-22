@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faHardDrive, faRotate, faUsb, faCircleCheck, faCircleExclamation } from "@fortawesome/free-solid-svg-icons";
+import { faHardDrive, faRotate, faCircleCheck, faCircleExclamation } from "@fortawesome/free-solid-svg-icons";
 import type { Drive } from "./types";
 
 function formatBytes(bytes: number | null) {
@@ -59,7 +59,7 @@ export default function App() {
         </div>
         {error && <div role="alert" className="mb-4 flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800"><FontAwesomeIcon icon={faCircleExclamation} />{error}</div>}
         {loading ? <p role="status" className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">Scanning connected drives…</p> :
-          drives.length === 0 ? <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center"><FontAwesomeIcon icon={faUsb} className="text-3xl text-slate-400" /><h3 className="mt-3 font-semibold text-slate-800">No partitions found</h3><p className="mt-1 text-sm text-slate-500">Connect a USB drive, then refresh this page.</p></div> :
+          drives.length === 0 ? <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center"><FontAwesomeIcon icon={faHardDrive} className="text-3xl text-slate-400" /><h3 className="mt-3 font-semibold text-slate-800">No partitions found</h3><p className="mt-1 text-sm text-slate-500">Connect a USB drive, then refresh this page.</p></div> :
           <div className="grid gap-4 md:grid-cols-2">
             {drives.map((drive, index) => <article key={drive.uuid ?? drive.path ?? index} className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
               <div className="flex items-start justify-between gap-3">

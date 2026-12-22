@@ -260,3 +260,73 @@ def test_backup_root_rejects_group_or_world_access(tmp_path):
         transaction_module.FileTransaction(
             backup_root, allowed_roots=(root,)
         ).__enter__()
+
+
+def test_created_directory_is_removed_on_rollback(tmp_path):
+    root = tmp_path / "opt" / "rbp-nas"
+    root.mkdir(parents=True)
+    target = root / "state"
+    with pytest.raises(RuntimeError):
+        with transaction(tmp_path, root) as tx:
+            assert tx.create_directory(target, mode=0o750)["created"] is True
+            raise RuntimeError("later install step failed")
+    assert not target.exists()
+
+
+def test_existing_directory_is_preserved_and_not_added_to_rollback_journal(tmp_path):
+    root = tmp_path / "opt" / "rbp-nas"
+    root.mkdir(parents=True)
+    existing = root / "existing"
+    existing.mkdir()
+    with transaction(tmp_path, root) as tx:
+        result = tx.create_directory(existing)
+        assert result["created"] is False
+        assert tx._actions == []
+        tx.commit()
+    assert existing.is_dir()
+
+
+def test_directory_creation_is_recovered_after_simulated_process_crash(tmp_path):
+    root = tmp_path / "opt" / "rbp-nas"
+    root.mkdir(parents=True)
+    target = root / "state"
+    tx = transaction(tmp_path, root)
+    tx.__enter__()
+    # Simulate the durable intent followed by mkdir and process death.
+    tx._actions.append({"kind": "directory", "target": str(target), "created": True,
+                        "uid": None, "gid": None, "mode": 0o750})
+    transaction_module._atomic_json(tx.backup_dir, tx._record())
+    target.mkdir(mode=0o750)
+    transaction_module._fsync_directory(root)
+    result = transaction_module.recover_transaction(
+        tx.backup_dir, backup_root=tx.backup_root, allowed_roots=(root,)
+    )
+    assert result["state"] == "rolled_back"
+    assert not target.exists()
+
+
+def test_directory_rollback_never_recursively_deletes_user_content(tmp_path):
+    root = tmp_path / "opt" / "rbp-nas"
+    root.mkdir(parents=True)
+    target = root / "state"
+    with pytest.raises(transaction_module.TransactionError, match="Rollback incomplete"):
+        with transaction(tmp_path, root) as tx:
+            tx.create_directory(target)
+            (target / "user-data").write_text("preserve")
+            tx.rollback()
+    assert (target / "user-data").read_text() == "preserve"
+    assert target.is_dir()
+
+
+def test_directory_creation_rejects_symlink_and_file_targets(tmp_path):
+    root = tmp_path / "opt" / "rbp-nas"
+    root.mkdir(parents=True)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (root / "link").symlink_to(outside, target_is_directory=True)
+    (root / "file").write_text("content")
+    with transaction(tmp_path, root) as tx:
+        with pytest.raises(transaction_module.TransactionError, match="symbolic link"):
+            tx.create_directory(root / "link" / "child")
+        with pytest.raises(transaction_module.TransactionError, match="not a directory"):
+            tx.create_directory(root / "file")

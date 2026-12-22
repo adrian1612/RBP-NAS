@@ -184,6 +184,14 @@ def provision_runtime(service_identity, *, app_dir="/opt/rbp-nas",
         except (OSError, UnicodeError, json.JSONDecodeError) as exc:
             raise RuntimeProvisionError("Existing runtime metadata is unreadable or invalid.") from exc
         _run([RUNUSER, "--user", service_identity.username, "--", str(python), "-m", "pip", "check"])
+        installed = _run([RUNUSER, "--user", service_identity.username, "--", str(python), "-m", "pip", "freeze", "--all"]).stdout
+        installed_packages = sorted(line.strip() for line in installed.splitlines() if line.strip())
+        if not installed_packages or len(installed.encode("utf-8")) > 65536 or any(
+                not re.fullmatch(r"[A-Za-z0-9_.-]+==[A-Za-z0-9][A-Za-z0-9.!+_-]*", line)
+                for line in installed_packages):
+            raise RuntimeProvisionError("Existing virtual environment package inventory is invalid or differs from the manifest.")
+        if existing_manifest.get("installed_packages") != installed_packages:
+            raise RuntimeProvisionError("Existing virtual environment package inventory differs from its manifest; refusing automatic repair.")
         verified_version = _run([
             RUNUSER, "--user", service_identity.username, "--", str(python),
             "-c", "import sys; print('.'.join(map(str, sys.version_info[:3])))",
@@ -222,6 +230,15 @@ def provision_runtime(service_identity, *, app_dir="/opt/rbp-nas",
             RUNUSER, "--user", service_identity.username, "--",
             str(python), "-m", "pip", "check",
         ])
+        installed = _run([
+            RUNUSER, "--user", service_identity.username, "--",
+            str(python), "-m", "pip", "freeze", "--all",
+        ]).stdout
+        installed_packages = sorted(line.strip() for line in installed.splitlines() if line.strip())
+        if not installed_packages or len(installed.encode("utf-8")) > 65536 or any(
+                not re.fullmatch(r"[A-Za-z0-9_.-]+==[A-Za-z0-9][A-Za-z0-9.!+_-]*", line)
+                for line in installed_packages):
+            raise RuntimeProvisionError("Virtual environment package inventory is invalid or too large.")
         version = _run([
             RUNUSER, "--user", service_identity.username, "--",
             str(python), "-c", "import sys; print('.'.join(map(str, sys.version_info[:3])))",
@@ -240,6 +257,7 @@ def provision_runtime(service_identity, *, app_dir="/opt/rbp-nas",
             "python": str(final / "bin/python"),
             "requirements_sha256": hashlib.sha256(requirements_bytes).hexdigest(),
             "requirements": package_lines,
+            "installed_packages": installed_packages,
         }
         encoded = (json.dumps(runtime_manifest, indent=2, sort_keys=True) + "\n").encode("utf-8")
         environment_content = (

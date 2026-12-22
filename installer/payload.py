@@ -213,7 +213,7 @@ def install_core_payload(package_root, service_identity, *, confirmation,
 
     allowed_roots = tuple(dict.fromkeys((app_dir, config_dir, libexec_dir)))
     try:
-        with FileTransaction(backup_root, allowed_roots=allowed_roots) as transaction:
+        with FileTransaction(backup_root, allowed_roots=allowed_roots,\n                             metadata={"purpose": "core-payload"}) as transaction:
             transaction.create_directory(app_dir, mode=0o755)
             for relative in directories:
                 transaction.create_directory(app_dir / relative, mode=0o755)

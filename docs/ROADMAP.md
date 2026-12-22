@@ -28,7 +28,7 @@ Before implementing the full service integrations, make the existing core instal
 Required sequence:
 
 1. Complete identity portability: validate an existing selected account, render `deploy/rbp-nas.service.in`, install the root-owned identity file, and remove remaining checkout-path assumptions from the install workflow. The storage and Samba helpers now resolve the selected account; the current manual unit remains tied to the development deployment until the installer renders the template.
-2. Add a read-only preflight command with tests for OS/version, architecture, systemd, memory, free space, network, package manager, and conflicting services/ports.
+2. Implemented foundation: `python3 installer/preflight.py` runs a read-only preflight for Raspberry Pi OS/Debian 13, 64-bit ARM, systemd, apt, memory, root free space, outbound HTTPS, dashboard port, active known services, and existing mounted block devices. It reports existing services/mounts as warnings and blocks unsupported or unsafe prerequisites. The model compatibility warning remains informational until the tested hardware matrix is published.
 3. Add an idempotent core installer with backups, ownership tracking, secret-safe configuration, fixed helper installation, systemd setup, and post-install verification.
 4. Add first-run state and a browser setup wizard.
 5. Add integrations incrementally; installing the core must not require every optional service.

@@ -83,9 +83,39 @@ def test_configuration_confirmation_and_existing_files_are_protected(tmp_path):
     with pytest.raises(configuration.ConfigurationInstallError, match="confirmation"):
         install(systemd, sudoers, backup, confirmation="yes")
     (systemd / "rbp-nas.service").write_text("keep")
-    with pytest.raises(configuration.ConfigurationInstallError, match="already exists"):
+    with pytest.raises(configuration.ConfigurationInstallError, match="Only part of the inactive configuration exists"):
         install(systemd, sudoers, backup)
     assert (systemd / "rbp-nas.service").read_text() == "keep"
+
+
+def test_identical_configuration_rerun_revalidates_without_mutation(tmp_path, monkeypatch):
+    systemd, sudoers, backup = setup_config_tree(tmp_path)
+    calls = []
+    monkeypatch.setattr(configuration.validators, "validate_systemd_candidate",
+                        lambda path: calls.append(("systemd", path.name)) or {"valid": True})
+    monkeypatch.setattr(configuration.validators, "validate_sudoers_candidate",
+                        lambda path: calls.append(("sudoers", path.name)) or {"valid": True})
+    first = install(systemd, sudoers, backup)
+    second = install(systemd, sudoers, backup)
+    assert first["state"] == "configuration-installed-and-validated-inactive"
+    assert second["state"] == "configuration-already-current"
+    assert second["host_modified"] is False
+    assert calls == [
+        ("systemd", "rbp-nas.service"), ("sudoers", "rbp-nas"),
+        ("systemd", "rbp-nas.service"), ("sudoers", "rbp-nas"),
+    ]
+
+
+def test_configuration_rerun_refuses_modified_candidate(tmp_path, monkeypatch):
+    systemd, sudoers, backup = setup_config_tree(tmp_path)
+    monkeypatch.setattr(configuration.validators, "validate_systemd_candidate", lambda _path: {"valid": True})
+    monkeypatch.setattr(configuration.validators, "validate_sudoers_candidate", lambda _path: {"valid": True})
+    install(systemd, sudoers, backup)
+    unit = systemd / "rbp-nas.service"
+    unit.write_text("modified")
+    with pytest.raises(configuration.ConfigurationInstallError, match="differ"):
+        install(systemd, sudoers, backup)
+    assert unit.read_text() == "modified"
 
 
 def test_unsafe_configuration_directory_is_rejected(tmp_path):

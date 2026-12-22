@@ -186,5 +186,16 @@ Installer progress: checksum-verified archive staging and durable write-ahead fi
 - Implemented: creates a persistent random Flask secret, a root-controlled environment file, and service-owned `/var/lib/rbp-nas` registration state. No administrator password is generated or defaulted; login remains disabled until first-run credential setup exists.
 - Implemented: `installer/configuration.py` installs the rendered systemd unit and validates it with `systemd-analyze verify`. The sudoers policy is stored and validated in a private candidate directory outside `/etc/sudoers.d`, avoiding accidental immediate authorization.
 - Implemented: both candidate writes share a durable transaction and roll back when either validator rejects the configuration.
-- Not implemented: Debian package installation (including `python3-venv` prerequisite), first-run administrator password setup, sudoers publication/activation, systemd daemon reload/enable/start, post-install health checks, and complete rerun/recovery behavior.
+- Implemented in the subsequent first-run milestone: explicit installation of a fixed Debian prerequisite allowlist without package upgrades/removals, preflight package enforcement, and one-time browser administrator password setup using a salted PBKDF2 hash. Still not implemented: sudoers publication/activation, systemd daemon reload/enable/start, post-install health checks, and complete rerun/recovery behavior.
+- No Pi deployment or live service activation was performed.
+
+
+### First-run security and OS prerequisite milestone
+
+- Implemented: `installer/packages.py` checks the fixed core package set (`python3`, `python3-venv`, `sudo`, `util-linux`, `systemd`) and installs only missing packages after an exact owner confirmation. Apt is invoked with `--no-upgrade` and `--no-install-recommends`; no package removals or optional integration installs are performed.
+- Implemented: read-only preflight checks the installed package state and blocks installation while prerequisites are missing.
+- Implemented: `GET /api/session` reports whether first-run setup is required. The frontend now presents a create-password screen when no administrator credential exists.
+- Implemented: `POST /api/setup` is CSRF-protected and one-time, enforces matching passwords of at least 12 characters, stores only a salted PBKDF2-HMAC-SHA256 digest (600,000 iterations) in service-owned `/var/lib/rbp-nas/auth.json` with mode 0600, and signs the owner in after success.
+- Implemented: existing deployments using the legacy `NAS_ADMIN_PASSWORD` environment setting remain compatible.
+- Still not implemented: login throttling/account lockout, a supported credential reset/recovery flow, sudoers activation, systemd service activation, and post-install verification.
 - No Pi deployment or live service activation was performed.

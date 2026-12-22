@@ -210,7 +210,7 @@ The runtime phase installs Python packages from the configured package index but
 - Does not place the policy in the live sudoers include directory. This is deliberate: a file placed in `/etc/sudoers.d` may become effective immediately, without a separate activation command.
 - Does not run `systemctl daemon-reload`, copy the sudoers candidate into `/etc/sudoers.d`, run `systemctl enable`, or start/restart the service.
 
-A validated unit and a validated private sudoers candidate are still inactive. A later, separately confirmed activation milestone must atomically publish the policy, reload systemd, verify sudo authorization and service health, and roll back on failure. No live Pi installation has been performed or authorized by these implementation tests.
+A validated unit and private sudoers candidate remain inactive until the separately confirmed activation phase documented in section 21. That phase publishes the policy and bind setting transactionally, verifies expected helper grants, reloads systemd, starts the service, checks active state and local health, and attempts rollback on failure. No live Pi installation has been performed or authorized by these implementation tests.
 
 
 ## 19. First-run administrator setup

@@ -64,7 +64,7 @@
 - Helper re-checks UUID, filesystem, removable/read-only status, and expected mount location before acting.
 - Managed paths are restricted to /mnt/rbp-nas/<registered-name>; normal unmount only, never force or lazy unmount.
 - Supported filesystems: NTFS, exFAT, FAT (vfat), and ext4.
-- Mount/unmount operations do not change Samba; share management is a separate explicit action. No fstab edits, formatting, partitioning, or filesystem repair.
+- Mount operations do not change Samba. Before unmount, require the managed share to be disabled, then close only that drive's UUID-derived SMB share sessions; leave all other Samba shares and sessions untouched. No fstab edits, formatting, partitioning, or filesystem repair.
 - Explicit user action and confirmation required.
 - Refuse system/boot partitions and protected or busy volumes.
 - Use stable UUID-based configuration; never force-unmount by default.
@@ -79,7 +79,7 @@
 - Validate a temporary candidate with testparm before replacing smb.conf; back up the original configuration and roll back if reload fails.
 - Reload Samba configuration only after validation; never restart the service for a share change.
 - Add a pre-exec UUID/mountpoint check so new SMB connections are refused if the drive is no longer mounted at the expected path.
-- Require a share to be disabled before unmounting its drive.
+- Require a share to be disabled before unmounting its drive. Disabling removes the managed share from configuration; unmount then explicitly closes any lingering client sessions for only that share using `smbcontrol smbd close-share <generated-share-name>` before attempting a normal unmount.
 
 ### Disconnect / reconnect
 - While signed in, refresh the read-only drive inventory automatically every 10 seconds and retain the manual refresh control.
@@ -104,7 +104,7 @@ Formatting, partitioning, filesystem repair, RAID, LVM, ZFS, encryption manageme
 8. Web process must not run as root. Future privileged actions require a narrowly scoped helper with fixed commands and validated arguments; no unrestricted sudo or arbitrary command execution.
 9. Use subprocess argument arrays, timeouts, and no shell interpolation.
 10. Back up config, validate before applying, and roll back on failure.
-11. Refuse uncertain or busy unmounts; never force by default.
+11. Before unmount, close only the selected drive's disabled managed SMB share sessions; preserve every other share/session. Refuse uncertain or still-busy unmounts; never force or lazy-unmount by default.
 12. Log action, UUID, timestamp, and result; never log secrets.
 13. Authentication and CSRF protection must be in place before adding storage mutation endpoints.
 14. Fail closed whenever device identity or state is uncertain.
@@ -123,7 +123,7 @@ Formatting, partitioning, filesystem repair, RAID, LVM, ZFS, encryption manageme
 - `GET /api/registrations` includes each registration's generated share name and enabled state.
 
 ## 7. Test requirements
-**Backend:** authentication, session, CSRF, lsblk parsing, missing fields, protected mount points, command failures/timeouts, system metric parsing, missing sensors, CPU sampling, health thresholds, power-flag parsing, command failure/timeout handling, and API responses. Mock OS commands; no root or physical disks required.
+**Backend:** authentication, session, CSRF, lsblk parsing, missing fields, protected mount points, command failures/timeouts, system metric parsing, missing sensors, CPU sampling, health thresholds, power-flag parsing, command failure/timeout handling, API responses, and unmount ordering that closes only the selected managed SMB share before normal unmount. Mock OS commands; no root or physical disks required.
 
 **Frontend:** login, loading, populated, empty, refresh, registration, error states, and server health metrics/warnings. No Raspberry Pi required.
 

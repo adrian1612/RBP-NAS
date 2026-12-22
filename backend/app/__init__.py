@@ -160,6 +160,56 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
             app.logger.exception("Drive registration failed")
             return jsonify({"error": "Unable to save this registration."}), 503
 
+    def manage_storage(operation):
+        payload = request.get_json(silent=True)
+        uuid = payload.get("uuid") if isinstance(payload, dict) else None
+        if not isinstance(uuid, str) or not uuid.strip():
+            return jsonify({"error": "A filesystem UUID is required."}), 400
+        try:
+            registration = next((item for item in registry.list() if item.get("uuid") == uuid), None)
+            if not registration:
+                return jsonify({"error": "Register this drive before managing it."}), 404
+            drive = next((item for item in provider() if item.get("uuid") == uuid), None)
+            if not drive:
+                return jsonify({"error": "That drive is not connected."}), 404
+            filesystem = drive.get("filesystem")
+            if not drive.get("removable") or filesystem not in allowed_filesystems:
+                return jsonify({"error": "This drive or filesystem is not eligible for managed storage."}), 403
+            if drive.get("status") == "protected":
+                return jsonify({"error": "Protected volumes cannot be managed."}), 403
+            if operation == "mount" and (drive.get("status") != "unmounted" or drive.get("mountpoints")):
+                return jsonify({"error": "Only an unmounted drive can be mounted."}), 409
+            if operation == "unmount" and drive.get("status") != "mounted":
+                return jsonify({"error": "Only a mounted drive can be unmounted."}), 409
+            run_storage_helper(operation, uuid, filesystem, registration.get("name", ""))
+            return jsonify({
+                "status": "mounted" if operation == "mount" else "unmounted",
+                "message": "Drive mounted." if operation == "mount" else "Drive unmounted.",
+            })
+        except DriveDiscoveryError:
+            return jsonify({"error": "Drive discovery is temporarily unavailable."}), 503
+        except RegistryError:
+            app.logger.exception("Storage registration lookup failed")
+            return jsonify({"error": "Drive registrations are temporarily unavailable."}), 503
+        except subprocess.CalledProcessError as exc:
+            detail = (exc.stderr or "").strip()
+            return jsonify({"error": detail[:240] if detail else "Storage operation was refused."}), 409
+        except (OSError, subprocess.SubprocessError):
+            app.logger.exception("Restricted storage helper unavailable or failed")
+            return jsonify({"error": "The restricted storage helper is unavailable. No change was confirmed."}), 503
+
+    @app.post("/api/storage/mount")
+    @login_required
+    @csrf_required
+    def mount_storage():
+        return manage_storage("mount")
+
+    @app.post("/api/storage/unmount")
+    @login_required
+    @csrf_required
+    def unmount_storage():
+        return manage_storage("unmount")
+
     @app.get("/")
     def frontend_index():
         root = app.config["NAS_FRONTEND_DIST"]

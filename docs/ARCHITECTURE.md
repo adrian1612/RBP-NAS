@@ -91,11 +91,13 @@ A service should refer to a logical dataset, for example `family-photos/library`
 
 The selected stable role path convention is `/mnt/rbp-nas/roles/<role-id>`. The metadata-only role registry records this path, but the current application does not create or mount it and no service may consume it yet. Existing drive registration and mount behavior remains at `/mnt/rbp-nas/<registered-name>`; moving existing data or mounts to role paths requires an explicit, backed-up migration.
 
+The current read-only verifier compares the backing drive's UUID and filesystem from block inventory with its kernel major:minor device identity and mountpoint in the host mount namespace's `/proc/1/mountinfo`. It then verifies that the selected dataset exists as a directory and resolves beneath that mounted filesystem. This verifies the current backing mount only; it does not create or activate `/mnt/rbp-nas/roles/<role-id>`, and no service may consume that future stable path yet.
+
 The storage controller must be able to answer:
 
 - Is the role assigned?
 - Is the expected UUID connected?
-- Is the expected filesystem mounted at the exact role target?
+- Is the expected filesystem mounted at a discovered backing target with matching kernel device identity? (Implemented for backing verification; exact stable role-target activation remains planned.)
 - Is the mount stale or disconnected?
 - Is the role safe for reads, writes, and service startup?
 - Which services depend on the role?

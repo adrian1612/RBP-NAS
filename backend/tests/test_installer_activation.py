@@ -49,7 +49,7 @@ class Runner:
         self.commands.append(command)
         if self.cleanup_failure and command[:3] == ["/usr/bin/systemctl", "disable", "--now"]:
             return SimpleNamespace(returncode=1, stdout="", stderr="cleanup failure")
-        if self.fail_at and self.fail_at in command:
+        if self.fail_at and any(self.fail_at in part for part in command):
             return SimpleNamespace(returncode=1, stdout="", stderr="injected failure")
         return SimpleNamespace(returncode=0, stdout="allowed", stderr="")
 

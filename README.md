@@ -33,9 +33,9 @@ The Vite server proxies `/api` to Flask on port 5000. Open the Vite URL and sign
 ## Security configuration
 - Set `NAS_ADMIN_PASSWORD` to a long, unique password before starting the backend. If it is missing, login is disabled.
 - Set `NAS_SECRET_KEY` to a persistent random secret (at least 32 random bytes, represented as hex). Keep it private and do not commit it.
-- Session cookies are HttpOnly and SameSite=Strict. CSRF tokens are required for login, logout, and registration.
+- Session cookies are HttpOnly and SameSite=Strict. CSRF tokens are required for login, logout, registration, mount, and unmount.
 - `NAS_COOKIE_SECURE=1` enables Secure cookies and should be used when serving the app over HTTPS. Leave it unset for a trusted local HTTP-only LAN during development; do not expose this app to the public internet.
-- The backend binds to loopback in the development command above. A production deployment should put the frontend and backend behind a trusted LAN-only reverse proxy or same-origin server, use HTTPS where practical, and run Flask behind a production WSGI server (not Flask's debug server).
+- The production runtime serves the built frontend and API from one origin using Waitress. It binds to loopback by default; configure a trusted-LAN address only when needed. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) before deployment.
 
 ## Tests
 ```sh
@@ -43,4 +43,4 @@ cd backend && pytest -q
 cd frontend && npm test -- --run && npm run build
 ```
 
-See [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) and [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). The app currently discovers drives and stores registration metadata only. It does not mount, format, partition, edit fstab, or change Samba.
+See [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) and [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). The app includes explicit, confirmation-protected mount/unmount controls backed by a restricted root-owned helper. The helper is source code only and is not installed or enabled on the Raspberry Pi yet. It does not format, partition, repair filesystems, edit fstab, or change Samba.

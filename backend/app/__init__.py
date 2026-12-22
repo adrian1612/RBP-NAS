@@ -13,7 +13,7 @@ from .services.drives import DriveDiscoveryError, discover_drives
 from .services.system import collect_system_metrics
 from .auth_store import AuthStoreError, create_password, is_configured, verify_password
 from .services.roles import (
-    RoleConflict, RoleRegistryError, RoleValidationError, StorageRoleRegistry,
+    RoleConflict, RoleRegistryError, RoleValidationError, StorageRoleRegistry, verify_role_backing,
 )
 from .services.registry import (
     DriveRegistry,
@@ -271,6 +271,8 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
         try:
             registrations_by_uuid = {item["uuid"]: item for item in registry.list()}
             current_drives = {item.get("uuid"): item for item in provider() if item.get("uuid")}
+            with open("/proc/self/mountinfo", "r", encoding="utf-8") as handle:
+                mountinfo = handle.read()
             roles = []
             for item in role_registry.list():
                 drive = current_drives.get(item["uuid"])
@@ -280,12 +282,13 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
                 enriched["drive_registered"] = registration is not None
                 enriched["drive_name"] = registration.get("name") if registration else None
                 enriched["current_mountpoints"] = list(drive.get("mountpoints") or []) if drive else []
-                # The stable service path is a contract only in this milestone.
-                # No mountpoint is created and no service consumes it yet.
-                enriched["activation"] = "metadata-only"
+                enriched["backing_storage"] = verify_role_backing(item, drive, mountinfo)
+                # This milestone verifies existing backing storage only. It does
+                # not create or activate the stable service path.
+                enriched["activation"] = "backing-verified-only"
                 roles.append(enriched)
             return jsonify({"roles": roles})
-        except (RoleRegistryError, RegistryError, KeyError, TypeError):
+        except (RoleRegistryError, RegistryError, KeyError, TypeError, OSError):
             app.logger.exception("Logical storage role list failed")
             return jsonify({"error": "Logical storage roles are temporarily unavailable."}), 503
         except DriveDiscoveryError:

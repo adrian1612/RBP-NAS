@@ -28,6 +28,22 @@ flowchart TB
 
 Tailscale is a network integration and does not consume the storage role. Samba, Syncthing, and PiGallery2 may consume one or more role/dataset paths.
 
+## 1.1. Product packaging and first-run journey
+
+The target deliverable is an installable Raspberry Pi software package, not merely a web application repository. The installation entry point should orchestrate the host setup and then hand routine configuration to a browser-based setup wizard.
+
+Target experience:
+
+1. **Preflight:** installer checks the Pi model/architecture, OS release, available memory and disk space, network, existing mounts, installed services, and port conflicts. It presents a clear plan before changing the host.
+2. **Install core:** installs the RBP-NAS web application, service account, persistent configuration directories, systemd unit, and narrowly scoped helpers.
+3. **Choose services:** setup wizard explains Samba, Syncthing, Tailscale, and PiGallery2 and lets the user select which to install or adopt.
+4. **Set up storage:** discover the user's extra drive, identify whether it contains data, and guide explicit registration/adoption and logical role assignment. Formatting is never part of the standard setup flow.
+5. **Configure integrations:** map service folders/shares/libraries to selected storage roles, ask for credentials or network authorization only through safe local flows, and preserve detected existing configuration.
+6. **Verify:** check mounts, service health, permissions, share reachability, Syncthing folder availability, Tailscale connection state, and gallery library access as relevant to the selected components.
+7. **Operate:** show a dashboard with storage and integration health, warnings, and clear recovery actions.
+
+The installer should be a separate host-level program/script with a versioned manifest of RBP-NAS-owned packages, files, units, helpers, and configuration changes. The browser application must not become a root package manager or arbitrary command runner. The exact packaging format and distribution channel remain decisions for the roadmap; the user-facing promise is one supported install path with a guided first run.
+
 ## 2. Component responsibilities
 
 ### RBP-NAS core

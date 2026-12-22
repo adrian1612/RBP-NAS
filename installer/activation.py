@@ -191,7 +191,9 @@ def activate_services(*, username, confirmation, listen_address="127.0.0.1",
     try:
         transaction.replace_file(
             environment_path, env_content,
-            mode=stat.S_IMODE(env_info.st_mode),\n            uid=env_info.st_uid if env_info.st_uid != os.geteuid() else None,\n            gid=env_info.st_gid if env_info.st_gid != os.getegid() else None,
+            mode=stat.S_IMODE(env_info.st_mode),
+            uid=env_info.st_uid if env_info.st_uid != os.geteuid() else None,
+            gid=env_info.st_gid if env_info.st_gid != os.getegid() else None,
         )
         transaction.replace_file(live_policy, candidate.read_bytes(), mode=SUDOERS_MODE)
         _run(runner, [validators.VISUDO, "-cf", str(live_policy)], stage="Live sudoers validation")

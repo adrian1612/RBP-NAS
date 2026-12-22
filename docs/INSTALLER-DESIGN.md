@@ -194,7 +194,7 @@ This step is **not a runnable NAS installation**. It does not install Python run
 - Installs the repository's backend requirements, runs `pip check`, verifies the interpreter version, and atomically renames the completed environment to `backend/.venv`.
 - Refuses to overwrite an existing virtual environment, environment file, runtime manifest, or persistent state directory.
 - Generates a persistent random Flask secret in `/etc/rbp-nas/rbp-nas.env`, sets the registration registry to `/var/lib/rbp-nas/registrations.json`, and creates that state directory owned by the selected service account. The environment file is root-owned, group-readable by the selected primary group, and mode 0640; the runtime manifest is mode 0600.
-- Keeps the administrator password unset. The current application therefore remains login-disabled until a separate first-run credential setup is implemented.
+- Keeps the administrator password unset. The runtime exports `NAS_AUTH_FILE=/var/lib/rbp-nas/auth.json`; the first-run browser setup stores a salted PBKDF2-HMAC-SHA256 hash there with mode 0600, owned by the selected service account. The plaintext password is never written to disk or logged.
 
 The runtime phase installs Python packages from the configured package index but does not install Debian packages such as `python3-venv`, `sudo`, Samba, or filesystem drivers. The host must already provide `python3-venv`, `runuser`, Python 3, and network access to the configured Python package index. Package versions are constrained by the current requirements ranges, not fully lockfile-pinned. A failed pip or manifest operation cleans only the temporary runtime created by that invocation; a process crash can leave a clearly named staging directory for manual review.
 
@@ -211,3 +211,39 @@ The runtime phase installs Python packages from the configured package index but
 - Does not run `systemctl daemon-reload`, copy the sudoers candidate into `/etc/sudoers.d`, run `systemctl enable`, or start/restart the service.
 
 A validated unit and a validated private sudoers candidate are still inactive. A later, separately confirmed activation milestone must atomically publish the policy, reload systemd, verify sudo authorization and service health, and roll back on failure. No live Pi installation has been performed or authorized by these implementation tests.
+
+
+## 19. First-run administrator setup
+
+The browser obtains a CSRF token from `GET /api/session`. When no administrator credential exists, the response includes `setupRequired: true` and the UI presents a one-time password creation form.
+
+- The owner must enter and confirm a password at least 12 characters long (maximum 256 UTF-8 bytes).
+- `POST /api/setup` requires the session CSRF token, rejects mismatched or weak passwords, and refuses setup if a credential already exists.
+- Password hashing uses PBKDF2-HMAC-SHA256 with a fresh 16-byte random salt and 600,000 iterations. Only the algorithm metadata, salt, and digest are stored.
+- Credential creation uses exclusive file creation (no overwrite), mode 0600, a service-owned state directory, file fsync, and directory fsync. Concurrent setup requests cannot replace the first credential.
+- Successful setup rotates the session and signs the owner in. Later requests use the stored hash. Existing deployments with a legacy `NAS_ADMIN_PASSWORD` environment value remain compatible, but new installations do not generate or set a default password.
+- If the credential file is malformed or has unsafe ownership/permissions, login and setup fail closed; an operator recovery procedure is still required.
+
+## 20. Debian core prerequisites
+
+`installer/packages.py` checks and can explicitly install only these base packages:
+
+- `python3`
+- `python3-venv`
+- `sudo`
+- `util-linux` (including `runuser`, `nsenter`, `findmnt`, and block-device tools)
+- `systemd` (including `systemd-analyze`)
+
+Run the checker from the repository root:
+
+```sh
+python3 installer/packages.py
+```
+
+If packages are missing, review the exact list, then explicitly authorize installation:
+
+```sh
+sudo python3 installer/packages.py --install --confirm 'INSTALL RBP-NAS OS PREREQUISITES'
+```
+
+The command installs only missing packages using `apt-get install --no-upgrade --no-install-recommends`. It never runs `apt-get upgrade`, removes packages, installs optional integrations, or edits Samba/Syncthing/Tailscale/PiGallery2 configuration. It does not automatically refresh apt indexes; if package metadata is stale, it stops and the owner can separately decide whether to run `sudo apt-get update`. Read-only preflight checks package state and blocks the installation plan while any prerequisite is missing.

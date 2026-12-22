@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, fireEvent } from "@testing-library/react";
+import { act, cleanup, render, screen, fireEvent } from "@testing-library/react";
 import App from "./App";
 
 afterEach(()=>{cleanup();vi.unstubAllGlobals();});
@@ -41,6 +41,32 @@ describe("NAS dashboard",()=>{
  });
  it("protects the existing data volume",async()=>{mockLoad([{...usb,label:"SG Jaspio Family",status:"protected"}]);render(<App/>);expect(await screen.findByText("SG Jaspio Family")).toBeInTheDocument();expect(screen.getByText("Protected volume")).toBeInTheDocument();expect(screen.queryByRole("button",{name:/register drive/i})).not.toBeInTheDocument();});
  it("shows empty state",async()=>{mockLoad([]);render(<App/>);expect(await screen.findByText("No partitions found")).toBeInTheDocument();});
+ it("automatically refreshes drive inventory every 10 seconds", async () => {
+  const callbacks: Array<() => void> = [];
+  vi.spyOn(window, "setInterval").mockImplementation(((handler: TimerHandler) => {
+   if (typeof handler === "function") callbacks.push(handler as () => void);
+   return 1 as unknown as ReturnType<typeof window.setInterval>;
+  }) as typeof window.setInterval);
+  const f = vi.fn()
+   .mockResolvedValueOnce(authenticatedSession)
+   .mockResolvedValueOnce({ok:true,json:async()=>({drives:[usb]})})
+   .mockResolvedValueOnce({ok:true,json:async()=>({registrations:[]})})
+   .mockResolvedValueOnce({ok:true,json:async()=>({status:"healthy",cpu_percent:null,temperature_c:null,memory:null,root_disk:null,uptime_seconds:null,load_average:null,power:{available:false},warnings:[]})})
+   .mockResolvedValueOnce({ok:true,json:async()=>({drives:[]})})
+   .mockResolvedValueOnce({ok:true,json:async()=>({registrations:[]})});
+  vi.stubGlobal("fetch", f);
+  render(<App/>);
+  expect(await screen.findByText("Test USB")).toBeInTheDocument();
+  expect(screen.getByText(/Drive changes are checked automatically every 10 seconds/)).toBeInTheDocument();
+  expect(callbacks).toHaveLength(2);
+  await act(async () => {
+   callbacks[1]();
+   await Promise.resolve();
+   await Promise.resolve();
+  });
+  expect(await screen.findByText("No partitions found")).toBeInTheDocument();
+  expect(f.mock.calls.filter(([url]) => url === "/api/drives")).toHaveLength(2);
+ });
  it("shows API error",async()=>{
   vi.stubGlobal("fetch",vi.fn().mockResolvedValueOnce({ok:true,json:async()=>({authenticated:true,csrfToken:"csrf-token"})}).mockRejectedValueOnce(new Error("offline")));
   render(<App/>);expect(await screen.findByRole("alert")).toHaveTextContent("Can't load NAS storage information");

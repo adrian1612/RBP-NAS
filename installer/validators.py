@@ -30,6 +30,8 @@ def _candidate(path, parent, suffix):
         raise CandidateValidationError("Candidate configuration file is unavailable.") from exc
     if not stat.S_ISDIR(parent_info.st_mode) or stat.S_ISLNK(parent_info.st_mode):
         raise CandidateValidationError("Configuration directory must be a real directory.")
+    if parent_info.st_uid != os.geteuid() or stat.S_IMODE(parent_info.st_mode) & 0o022:
+        raise CandidateValidationError("Configuration directory ownership or permissions are unsafe.")
     if not stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode):
         raise CandidateValidationError("Configuration candidate must be a regular file.")
     if info.st_size > MAX_CANDIDATE_BYTES:

@@ -97,3 +97,14 @@ For automation, use:
 The preflight does not invoke sudo and does not write files, install packages, stop services, mount drives, or edit configuration. It checks Raspberry Pi OS on Debian 13 (Trixie), 64-bit ARM, systemd, apt, total memory, root-filesystem free space, DNS/outbound HTTPS to the Debian package host, TCP port 5000, active Samba/Syncthing/Tailscale/PiGallery2 units, and mounted block devices. Existing services and data mounts are warnings and adoption candidates, not permission to change them. Unsupported OS/architecture, missing systemd/apt, inadequate resources, unavailable required network access, or an unrelated process occupying port 5000 block installation.
 
 The initial resource gates are deliberately provisional: 512 MiB total RAM and 1 GiB free root-filesystem space. These are conservative preflight thresholds, not a published hardware compatibility guarantee; the release matrix must be validated on clean images before general support is claimed. Raspberry Pi model detection is informational until the supported model matrix is tested.
+
+
+## 9. Installer identity preparation
+
+The side-effect-free account and unit-rendering functions live in `installer/identity.py`:
+
+- `resolve_service_identity(username="admin")` validates an existing non-root Linux account and resolves its actual primary group, UID, and GID. It never creates an account or substitutes another one.
+- `render_systemd_unit(template, identity, app_dir="/opt/rbp-nas")` validates the install path and renders the reviewed `deploy/rbp-nas.service.in` placeholders. The application path is substituted in every unit path field.
+- `render_identity_config(identity)` serializes only the validated username. Privileged helpers resolve numeric IDs from the host account database; numeric IDs are not persisted or accepted from HTTP.
+
+These are pure preparation functions, not an installer: they do not write `/etc`, create directories, change ownership, install packages, reload systemd, or enable services. The host-mutating installer must call them only after a successful preflight and explicit owner confirmation, then apply the resulting files transactionally with backup and rollback.

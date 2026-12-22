@@ -75,14 +75,7 @@ def mount():
     if target.exists() and (not target.is_dir() or any(target.iterdir())):
         raise Refusal("Mount directory already exists and is not empty.")
     target.mkdir(mode=0o755, exist_ok=True)
-    try:
-        run(["mount", "-t", FILESYSTEMS[FS], "-o", "nosuid,nodev", f"UUID={UUID}", str(target)])
-    except Exception:
-        try:
-            target.rmdir()
-        except OSError:
-            pass
-        raise
+    run(["mount", "-t", FILESYSTEMS[FS], "-o", "nosuid,nodev", f"UUID={UUID}", str(target)])
     print("mounted")
 
 
@@ -98,10 +91,6 @@ def unmount():
         raise Refusal("Mounted device identity does not match the registered UUID.")
     # Normal umount only. Busy filesystems are refused; never force or lazy unmount.
     run(["umount", "--", str(target)])
-    try:
-        target.rmdir()
-    except OSError:
-        pass
     print("unmounted")
 
 

@@ -182,7 +182,7 @@ Current repository deployment remains partially manual. The repository now inclu
 - The storage and Samba helpers are manually installed and separately authorized.
 - The repository does not currently contain an all-in-one installer or integrated Syncthing, Tailscale, and PiGallery2 adapters.
 
-The remaining target deployment work includes idempotent reruns, supported recovery/update flows, immutable release assets, broader verification, and selected service adapters. Documentation must continue to label these as planned until code, tests, and hardware verification exist.
+The remaining target deployment work includes versioned upgrade/update flows, immutable release assets, broader verification, and selected service adapters. Same-release idempotent reruns and explicit rollback for current-schema transaction journals are implemented. Documentation must continue to label these as planned until code, tests, and hardware verification exist.
 
 ## 10. Decisions required before a generic installer
 

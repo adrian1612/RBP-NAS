@@ -94,6 +94,8 @@ def render_share(uuid, name, target):
         f"[{section}]\n"
         f"   comment = RBP-NAS managed drive: {name}\n"
         f"   path = {target}\n"
+        f"   preexec = /usr/bin/findmnt --noheadings --source /dev/disk/by-uuid/{uuid} --target '{target}'\n"
+        "   preexec close = yes\n"
         "   browseable = yes\n"
         "   read only = no\n"
         "   valid users = admin\n"

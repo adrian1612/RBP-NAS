@@ -1,0 +1,29 @@
+[Unit]
+Description=RBP-NAS USB Storage Manager
+After=network.target
+Wants=network.target
+
+[Service]
+Type=simple
+User=@NAS_USER@
+Group=@NAS_GROUP@
+WorkingDirectory=@NAS_APP_DIR@/backend
+EnvironmentFile=/etc/rbp-nas/rbp-nas.env
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=NAS_FRONTEND_DIST=@NAS_APP_DIR@/frontend/dist
+ExecStart=@NAS_APP_DIR@/backend/.venv/bin/python @NAS_APP_DIR@/backend/run.py
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=15
+UMask=0077
+ProtectHome=read-only
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+
+[Install]
+WantedBy=multi-user.target

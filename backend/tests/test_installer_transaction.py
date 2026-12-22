@@ -230,7 +230,7 @@ def test_backup_root_rejects_symlink_and_unsafe_permissions(tmp_path):
     real.mkdir(mode=0o700)
     link = tmp_path / "linked-backups"
     link.symlink_to(real, target_is_directory=True)
-    with pytest.raises(transaction_module.TransactionError, match="real directory"):
+    with pytest.raises(transaction_module.TransactionError, match="symbolic link"):
         transaction_module.FileTransaction(link, allowed_roots=(root,)).__enter__()
 
 

@@ -46,13 +46,14 @@ Implemented foundation (metadata-only):
 - Added validated role IDs, display names, filesystem UUID references, and relative dataset paths. A drive may back multiple roles.
 - Selected the stable service path convention `/mnt/rbp-nas/roles/<role-id>` without creating those mountpoints or changing current mount behavior.
 - Added authenticated `GET /api/roles` and CSRF-protected `POST /api/roles`; creation requires an existing registered drive.
-- Role listing reports connected/registered state and current mountpoints while clearly marking activation as `metadata-only`.
+- Role listing reports connected/registered state and current mountpoints. The API now verifies backing mount identity using host mountinfo major:minor plus the block inventory and checks that the dataset exists beneath the mounted filesystem. The stable role service path remains inactive.
 - Added registry and API regression tests for path traversal, symlinks, duplicate IDs/names, missing registrations, authentication, CSRF, and metadata-only behavior.
 
 Still required:
 
+- A dedicated mount controller that safely publishes the verified backing filesystem at the stable role path; current verification is backing-only and does not make service paths available.
 - Role remapping/replacement with explicit preview, backup, and rollback.
-- A verified role mount controller that proves UUID and mount identity before exposing the service path.
+- Exact stable role-target activation, unmount protection, and service gating based on verified mount identity.
 - Service dependency records and missing/stale-drive write protection.
 - Versioned registry migration and backup/restore integration.
 - Hardware validation using spare media before any existing live drive is adopted.

@@ -26,6 +26,7 @@ def test_rollback_restores_existing_file_and_mode(tmp_path):
     target = root / "config.ini"
     target.write_text("original")
     target.chmod(0o640)
+    original_stat = target.stat()
 
     with pytest.raises(RuntimeError):
         with transaction(tmp_path, root) as tx:
@@ -33,7 +34,9 @@ def test_rollback_restores_existing_file_and_mode(tmp_path):
             raise RuntimeError("simulated later install failure")
 
     assert target.read_text() == "original"
-    assert target.stat().st_mode & 0o777 == 0o640
+    restored = target.stat()
+    assert restored.st_mode & 0o777 == 0o640
+    assert (restored.st_uid, restored.st_gid) == (original_stat.st_uid, original_stat.st_gid)
 
 
 def test_rollback_removes_newly_created_file(tmp_path):
@@ -57,7 +60,9 @@ def test_commit_keeps_new_file_and_backup_journal(tmp_path):
         result = tx.commit()
     assert target.read_text() == '{"username":"admin"}'
     assert (Path(result["backup_dir"]) / "0000.backup").read_text() == "old"
-    assert '"state": "committed"' in (Path(result["backup_dir"]) / "transaction.json").read_text()
+    import json
+    journal = json.loads((Path(result["backup_dir"]) / "transaction.json").read_text())
+    assert journal["state"] == "committed"
 
 
 def test_rejects_target_outside_allowlist(tmp_path):

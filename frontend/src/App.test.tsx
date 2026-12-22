@@ -10,7 +10,7 @@ function mockLoad(drives=[usb],registrations=[]){
   .mockResolvedValueOnce({ok:true,json:async()=>({authenticated:true,csrfToken:"csrf-token"})})
   .mockResolvedValueOnce({ok:true,json:async()=>({drives})})
   .mockResolvedValueOnce({ok:true,json:async()=>({registrations})})
-  .mockResolvedValueOnce({ok:true,json:async()=>({status:"healthy",cpu_percent:null,temperature_c:null,memory:null,root_disk:null,uptime_seconds:null,load_average:null,warnings:[]})}));
+  .mockResolvedValueOnce({ok:true,json:async()=>({status:"healthy",cpu_percent:null,temperature_c:null,memory:null,root_disk:null,uptime_seconds:null,load_average:null,power:{available:false,raw:null,undervoltage_now:false,undervoltage_occurred:false,throttling_now:false,throttling_occurred:false,frequency_capped_now:false,frequency_capped_occurred:false,soft_temp_limit_now:false,soft_temp_limit_occurred:false},warnings:[]})}));
 }
 describe("NAS dashboard",()=>{
  it("shows a password prompt when signed out",async()=>{
@@ -23,7 +23,7 @@ describe("NAS dashboard",()=>{
   const metrics={status:"healthy",cpu_percent:18.5,temperature_c:48.2,
    memory:{total_bytes:1000000000,used_bytes:500000000,used_percent:50},
    root_disk:{total_bytes:20000000000,used_bytes:10000000000,used_percent:50},
-   uptime_seconds:90000,load_average:[0.25,0.2,0.1],warnings:[]};
+   uptime_seconds:90000,load_average:[0.25,0.2,0.1],power:{available:true,raw:"0x00010001",undervoltage_now:false,undervoltage_occurred:true,throttling_now:false,throttling_occurred:false,frequency_capped_now:false,frequency_capped_occurred:false,soft_temp_limit_now:false,soft_temp_limit_occurred:false},warnings:["Power supply undervoltage occurred since boot"]};
   const f=vi.fn()
    .mockResolvedValueOnce(authenticatedSession)
    .mockResolvedValueOnce({ok:true,json:async()=>({drives:[usb]})})
@@ -35,6 +35,8 @@ describe("NAS dashboard",()=>{
   expect(await screen.findByText("Healthy")).toBeInTheDocument();
   expect(screen.getByText("18.5%")).toBeInTheDocument();
   expect(screen.getByText("48.2°C")).toBeInTheDocument();
+  expect(screen.getByText("Undervoltage since boot:")).toBeInTheDocument();
+  expect(screen.getByText("Power supply undervoltage occurred since boot")).toBeInTheDocument();
   expect(screen.getAllByText("50%").length).toBeGreaterThanOrEqual(2);
  });
  it("protects the existing data volume",async()=>{mockLoad([{...usb,label:"SG Jaspio Family",status:"protected"}]);render(<App/>);expect(await screen.findByText("SG Jaspio Family")).toBeInTheDocument();expect(screen.getByText("Protected volume")).toBeInTheDocument();expect(screen.queryByRole("button",{name:/register drive/i})).not.toBeInTheDocument();});
@@ -48,7 +50,7 @@ describe("NAS dashboard",()=>{
    .mockResolvedValueOnce(authenticatedSession)
    .mockResolvedValueOnce({ok:true,json:async()=>({drives:[usb]})})
    .mockResolvedValueOnce({ok:true,json:async()=>({registrations:[]})})
-   .mockResolvedValueOnce({ok:true,json:async()=>({status:"healthy",cpu_percent:null,temperature_c:null,memory:null,root_disk:null,uptime_seconds:null,load_average:null,warnings:[]})})
+   .mockResolvedValueOnce({ok:true,json:async()=>({status:"healthy",cpu_percent:null,temperature_c:null,memory:null,root_disk:null,uptime_seconds:null,load_average:null,power:{available:false,raw:null,undervoltage_now:false,undervoltage_occurred:false,throttling_now:false,throttling_occurred:false,frequency_capped_now:false,frequency_capped_occurred:false,soft_temp_limit_now:false,soft_temp_limit_occurred:false},warnings:[]})})
    .mockResolvedValueOnce({ok:true,json:async()=>({registration:{uuid:"uuid-1",name:"Spare USB"}})})
    .mockResolvedValueOnce({ok:true,json:async()=>({drives:[usb]})})
    .mockResolvedValueOnce({ok:true,json:async()=>({registrations:[{uuid:"uuid-1",name:"Spare USB"}]})});
@@ -70,7 +72,7 @@ describe("NAS dashboard",()=>{
    .mockResolvedValueOnce(authenticatedSession)
    .mockResolvedValueOnce({ok:true,json:async()=>({drives:[usb]})})
    .mockResolvedValueOnce({ok:true,json:async()=>({registrations:[{uuid:"uuid-1",name:"Spare USB"}]})})
-   .mockResolvedValueOnce({ok:true,json:async()=>({status:"healthy",cpu_percent:null,temperature_c:null,memory:null,root_disk:null,uptime_seconds:null,load_average:null,warnings:[]})})
+   .mockResolvedValueOnce({ok:true,json:async()=>({status:"healthy",cpu_percent:null,temperature_c:null,memory:null,root_disk:null,uptime_seconds:null,load_average:null,power:{available:false,raw:null,undervoltage_now:false,undervoltage_occurred:false,throttling_now:false,throttling_occurred:false,frequency_capped_now:false,frequency_capped_occurred:false,soft_temp_limit_now:false,soft_temp_limit_occurred:false},warnings:[]})})
    .mockResolvedValueOnce({ok:true,json:async()=>({message:"Drive mounted."})})
    .mockResolvedValueOnce({ok:true,json:async()=>({drives:[mounted]})})
    .mockResolvedValueOnce({ok:true,json:async()=>({registrations:[{uuid:"uuid-1",name:"Spare USB"}]})});
@@ -92,7 +94,7 @@ it("enables a network share for a mounted registered drive", async () => {
     .mockResolvedValueOnce(authenticatedSession)
     .mockResolvedValueOnce({ok:true,json:async()=>({drives:[mounted]})})
     .mockResolvedValueOnce({ok:true,json:async()=>({registrations:[{uuid:"uuid-1",name:"Spare USB",share_enabled:false,share_name:"RBP-NAS-ABC123"}]})})
-    .mockResolvedValueOnce({ok:true,json:async()=>({status:"healthy",cpu_percent:null,temperature_c:null,memory:null,root_disk:null,uptime_seconds:null,load_average:null,warnings:[]})})
+    .mockResolvedValueOnce({ok:true,json:async()=>({status:"healthy",cpu_percent:null,temperature_c:null,memory:null,root_disk:null,uptime_seconds:null,load_average:null,power:{available:false,raw:null,undervoltage_now:false,undervoltage_occurred:false,throttling_now:false,throttling_occurred:false,frequency_capped_now:false,frequency_capped_occurred:false,soft_temp_limit_now:false,soft_temp_limit_occurred:false},warnings:[]})})
     .mockResolvedValueOnce({ok:true,json:async()=>({message:"Network share enabled."})})
     .mockResolvedValueOnce({ok:true,json:async()=>({drives:[mounted]})})
     .mockResolvedValueOnce({ok:true,json:async()=>({registrations:[{uuid:"uuid-1",name:"Spare USB",share_enabled:true,share_name:"RBP-NAS-ABC123"}]})});
@@ -114,7 +116,7 @@ describe("sign out",()=>{
    .mockResolvedValueOnce(authenticatedSession)
    .mockResolvedValueOnce({ok:true,json:async()=>({drives:[usb]})})
    .mockResolvedValueOnce({ok:true,json:async()=>({registrations:[]})})
-   .mockResolvedValueOnce({ok:true,json:async()=>({status:"healthy",cpu_percent:null,temperature_c:null,memory:null,root_disk:null,uptime_seconds:null,load_average:null,warnings:[]})})
+   .mockResolvedValueOnce({ok:true,json:async()=>({status:"healthy",cpu_percent:null,temperature_c:null,memory:null,root_disk:null,uptime_seconds:null,load_average:null,power:{available:false,raw:null,undervoltage_now:false,undervoltage_occurred:false,throttling_now:false,throttling_occurred:false,frequency_capped_now:false,frequency_capped_occurred:false,soft_temp_limit_now:false,soft_temp_limit_occurred:false},warnings:[]})})
    .mockResolvedValueOnce({ok:false,status:503});
   vi.stubGlobal("fetch",f);
   render(<App/>);

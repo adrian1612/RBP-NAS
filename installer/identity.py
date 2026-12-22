@@ -59,7 +59,7 @@ def validate_app_dir(app_dir=DEFAULT_APP_DIR):
     path = PurePosixPath(app_dir)
     if not path.is_absolute() or any(part in {".", ".."} for part in path.parts):
         raise IdentityError("Application directory must be normalized and must not contain traversal components.")
-    if str(path) != app_dir.rstrip("/") and app_dir != "/":
+    if str(path) != app_dir:
         raise IdentityError("Application directory must not contain duplicate or trailing separators.")
     if path == PurePosixPath("/"):
         raise IdentityError("Application directory cannot be the filesystem root.")

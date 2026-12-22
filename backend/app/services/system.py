@@ -2,7 +2,9 @@
 import glob
 import os
 import shutil
+import subprocess
 import threading
+import re
 
 _cpu_lock = threading.Lock()
 _previous_cpu = None
@@ -91,12 +93,52 @@ def _uptime():
         return None
 
 
+
+def _power_status():
+    """Read Raspberry Pi firmware throttle flags; never changes power settings."""
+    binary = shutil.which("vcgencmd")
+    unavailable = {
+        "available": False, "raw": None,
+        "undervoltage_now": False, "undervoltage_occurred": False,
+        "throttling_now": False, "throttling_occurred": False,
+        "frequency_capped_now": False, "frequency_capped_occurred": False,
+        "soft_temp_limit_now": False, "soft_temp_limit_occurred": False,
+    }
+    if not binary:
+        return unavailable
+    try:
+        result = subprocess.run(
+            [binary, "get_throttled"], capture_output=True, text=True,
+            check=False, timeout=2,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return unavailable
+    if result.returncode != 0:
+        return unavailable
+    match = re.fullmatch(r"\s*throttled=0x([0-9a-fA-F]+)\s*", result.stdout or "")
+    if not match:
+        return unavailable
+    flags = int(match.group(1), 16)
+    return {
+        "available": True, "raw": f"0x{flags:08x}",
+        "undervoltage_now": bool(flags & (1 << 0)),
+        "undervoltage_occurred": bool(flags & (1 << 16)),
+        "frequency_capped_now": bool(flags & (1 << 1)),
+        "frequency_capped_occurred": bool(flags & (1 << 17)),
+        "throttling_now": bool(flags & (1 << 2)),
+        "throttling_occurred": bool(flags & (1 << 18)),
+        "soft_temp_limit_now": bool(flags & (1 << 3)),
+        "soft_temp_limit_occurred": bool(flags & (1 << 19)),
+    }
+
+
 def collect_system_metrics():
     """Collect metrics without shell commands, elevated privileges, or disk writes."""
     cpu = _cpu_usage()
     memory = _memory()
     temperature = _temperature()
     uptime = _uptime()
+    power = _power_status()
     try:
         disk = shutil.disk_usage("/")
         disk_data = {"total_bytes": disk.total, "used_bytes": disk.used,
@@ -118,6 +160,16 @@ def collect_system_metrics():
     if disk_data and disk_data["used_percent"] is not None and disk_data["used_percent"] >= 90:
         warnings.append("Root disk usage is high")
 
+    if power["available"]:
+        if power["undervoltage_now"]:
+            warnings.append("Power supply undervoltage is happening now")
+        elif power["undervoltage_occurred"]:
+            warnings.append("Power supply undervoltage occurred since boot")
+        if power["throttling_now"] or power["frequency_capped_now"] or power["soft_temp_limit_now"]:
+            warnings.append("CPU throttling or frequency limiting is active")
+        elif power["throttling_occurred"] or power["frequency_capped_occurred"] or power["soft_temp_limit_occurred"]:
+            warnings.append("CPU throttling or frequency limiting occurred since boot")
+
     available = memory is not None or temperature is not None or uptime is not None or disk_data is not None
     return {
         "status": "healthy" if available and not warnings else ("degraded" if warnings or not available else "unknown"),
@@ -127,5 +179,6 @@ def collect_system_metrics():
         "root_disk": disk_data,
         "uptime_seconds": uptime,
         "load_average": load,
+        "power": power,
         "warnings": warnings,
     }

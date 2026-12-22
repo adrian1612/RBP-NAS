@@ -20,7 +20,7 @@ describe("NAS dashboard",()=>{
  });
  it("shows discovered drive details with the correct capacity unit",async()=>{mockLoad();render(<App/>);expect(await screen.findByText("Test USB")).toBeInTheDocument();expect(screen.getByText("ntfs")).toBeInTheDocument();expect(screen.getByText("953.7 MB")).toBeInTheDocument();});
  it("shows live server health and resource metrics",async()=>{
-  const metrics={status:"healthy",cpu_percent:18.5,temperature_c:48.2,
+  const metrics={status:"degraded",cpu_percent:18.5,temperature_c:48.2,
    memory:{total_bytes:1000000000,used_bytes:500000000,used_percent:50},
    root_disk:{total_bytes:20000000000,used_bytes:10000000000,used_percent:50},
    uptime_seconds:90000,load_average:[0.25,0.2,0.1],power:{available:true,raw:"0x00010001",undervoltage_now:false,undervoltage_occurred:true,throttling_now:false,throttling_occurred:false,frequency_capped_now:false,frequency_capped_occurred:false,soft_temp_limit_now:false,soft_temp_limit_occurred:false},warnings:["Power supply undervoltage occurred since boot"]};
@@ -32,11 +32,11 @@ describe("NAS dashboard",()=>{
   vi.stubGlobal("fetch",f);
   render(<App/>);
   expect(await screen.findByRole("region",{name:"Server health"})).toBeInTheDocument();
-  expect(await screen.findByText("Healthy")).toBeInTheDocument();
+  expect(await screen.findByText("Attention needed")).toBeInTheDocument();
   expect(screen.getByText("18.5%")).toBeInTheDocument();
   expect(screen.getByText("48.2°C")).toBeInTheDocument();
   expect(screen.getByText("Undervoltage since boot:")).toBeInTheDocument();
-  expect(screen.getByText("Power supply undervoltage occurred since boot")).toBeInTheDocument();
+  expect(screen.getByText(/Power supply undervoltage occurred since boot/)).toBeInTheDocument();
   expect(screen.getAllByText("50%").length).toBeGreaterThanOrEqual(2);
  });
  it("protects the existing data volume",async()=>{mockLoad([{...usb,label:"SG Jaspio Family",status:"protected"}]);render(<App/>);expect(await screen.findByText("SG Jaspio Family")).toBeInTheDocument();expect(screen.getByText("Protected volume")).toBeInTheDocument();expect(screen.queryByRole("button",{name:/register drive/i})).not.toBeInTheDocument();});

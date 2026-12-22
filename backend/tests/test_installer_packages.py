@@ -41,6 +41,7 @@ def test_install_only_missing_packages_without_upgrades(monkeypatch):
             return SimpleNamespace(returncode=0, stdout="installed" if package in installed else "not-installed")
         if command[0] == packages.APT_GET:
             assert "--no-upgrade" in command
+            assert "--no-remove" in command
             assert "--no-install-recommends" in command
             assert command[-1] == "sudo"
             installed.add("sudo")

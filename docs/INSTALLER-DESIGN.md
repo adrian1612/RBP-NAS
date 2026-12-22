@@ -115,3 +115,10 @@ These are pure preparation functions, not an installer: they do not write `/etc`
 The CI workflow now builds the React frontend on GitHub Actions and packages a minimal deployment archive with the backend application, runtime Python requirements, reviewed privileged helpers, parameterized systemd unit, installer tools, documentation, and prebuilt `frontend/dist`. The Raspberry Pi therefore does not need Node.js/npm or a memory-intensive Vite build during installation.
 
 The package builder is `installer/package.py`. It requires the CI-built frontend, rejects missing required inputs and symbolic links, excludes Git metadata, virtual environments, Node modules, caches, and tests, and writes a manifest containing the product version and exact source commit. It also emits a SHA-256 checksum file. CI uploads the deployment archive as a short-lived workflow artifact for verification; this is not yet a versioned GitHub Release or a public installer download URL. The release pipeline must publish immutable versioned archives and their checksums before the one-command install entry point is announced.
+
+
+## 11. Archive verification and staging boundary
+
+installer/archive.py provides a non-privileged package verification and staging layer. It checks the detached SHA-256 file, manifest product/schema/version/commit, expected commit when supplied, normalized paths confined to rbp-nas/, duplicate paths, regular-file/directory-only members, and compressed/unpacked/member-count limits. Extraction uses exclusive file creation into a newly created staging directory; it does not use tarfile.extract() and does not modify host service configuration.
+
+This is not yet the transactional host installer. The staging layer deliberately does not install packages, write /etc, alter ownership outside staging, create sudoers rules, enable services, or adopt existing services/drives. Those actions remain blocked until the separate transaction/rollback layer and its failure-path tests are implemented.

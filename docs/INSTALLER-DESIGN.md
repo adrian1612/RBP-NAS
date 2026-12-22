@@ -138,3 +138,10 @@ This remains a transaction building block, not the complete installer coordinato
 `installer/validators.py` provides read-only validation entry points for staged systemd service units and sudoers drop-ins. It requires regular files in the designated configuration directories, checks directory and file ownership/permissions, rejects oversized candidates, invokes fixed validator executables with argument arrays and bounded timeouts, and returns bounded diagnostics. Sudoers candidates may not include additional policy files. The validators do not reload systemd, run `systemctl enable`, alter sudoers, or activate a candidate.
 
 The eventual coordinator must write candidates through the transaction layer, validate them before activation, and roll back if validation or subsequent activation fails. The systemd validator must be run only after referenced application paths exist in the candidate installation layout. The sudoers validator is syntax validation only; it does not prove that the policy grants only the intended helper operations. A reviewed generator and policy-specific tests are still required.
+
+
+## 14. Restricted sudoers policy generation
+
+`installer/sudoers.py` renders a deterministic drop-in for the selected existing non-root service account. It grants passwordless root execution only to the root-owned storage and Samba helper paths and only their documented operation names. It does not grant shell access, arbitrary systemctl, package-manager, or general root commands. The helpers remain responsible for validating every argument and rechecking host state; sudoers argument wildcards do not replace helper-side validation.
+
+The generated drop-in must be written transactionally with root ownership and restrictive permissions, then passed to `validate_sudoers_candidate()` before any helper invocation is enabled. Policy generation and syntax validation are implemented; installation, activation, and end-to-end authorization tests against a real sudo installation are not yet implemented.

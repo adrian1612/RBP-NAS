@@ -9,7 +9,7 @@ function mockLoad(drives=[usb],registrations=[]){
  vi.stubGlobal("fetch",vi.fn()
   .mockResolvedValueOnce({ok:true,json:async()=>({authenticated:true,csrfToken:"csrf-token"})})
   .mockResolvedValueOnce({ok:true,json:async()=>({drives})})
-  .mockResolvedValueOnce({ok:true,json:async()=>({registrations})}));
+  .mockResolvedValueOnce({ok:true,json:async()=>({registrations})})\n  .mockResolvedValueOnce({ok:true,json:async()=>({status:"healthy",cpu_percent:null,temperature_c:null,memory:null,root_disk:null,uptime_seconds:null,load_average:null,warnings:[]})}));
 }
 describe("NAS dashboard",()=>{
  it("shows a password prompt when signed out",async()=>{
@@ -26,7 +26,7 @@ describe("NAS dashboard",()=>{
   const f=vi.fn()
    .mockResolvedValueOnce(authenticatedSession)
    .mockResolvedValueOnce({ok:true,json:async()=>({drives:[usb]})})
-   .mockResolvedValueOnce({ok:true,json:async()=>({registrations:[]})})
+   .mockResolvedValueOnce({ok:true,json:async()=>({registrations:[]})})\n   .mockResolvedValueOnce({ok:true,json:async()=>({status:"healthy",cpu_percent:null,temperature_c:null,memory:null,root_disk:null,uptime_seconds:null,load_average:null,warnings:[]})})
    .mockResolvedValueOnce({ok:true,json:async()=>metrics});
   vi.stubGlobal("fetch",f);
   render(<App/>);
@@ -34,7 +34,7 @@ describe("NAS dashboard",()=>{
   expect(await screen.findByText("Healthy")).toBeInTheDocument();
   expect(screen.getByText("18.5%")).toBeInTheDocument();
   expect(screen.getByText("48.2°C")).toBeInTheDocument();
-  expect(screen.getByText("50%")).toBeInTheDocument();
+  expect(screen.getAllByText("50%").length).toBeGreaterThanOrEqual(2);
  });
  it("protects the existing data volume",async()=>{mockLoad([{...usb,label:"SG Jaspio Family",status:"protected"}]);render(<App/>);expect(await screen.findByText("SG Jaspio Family")).toBeInTheDocument();expect(screen.getByText("Protected volume")).toBeInTheDocument();expect(screen.queryByRole("button",{name:/register drive/i})).not.toBeInTheDocument();});
  it("shows empty state",async()=>{mockLoad([]);render(<App/>);expect(await screen.findByText("No partitions found")).toBeInTheDocument();});
@@ -46,7 +46,7 @@ describe("NAS dashboard",()=>{
   const f=vi.fn()
    .mockResolvedValueOnce(authenticatedSession)
    .mockResolvedValueOnce({ok:true,json:async()=>({drives:[usb]})})
-   .mockResolvedValueOnce({ok:true,json:async()=>({registrations:[]})})
+   .mockResolvedValueOnce({ok:true,json:async()=>({registrations:[]})})\n   .mockResolvedValueOnce({ok:true,json:async()=>({status:"healthy",cpu_percent:null,temperature_c:null,memory:null,root_disk:null,uptime_seconds:null,load_average:null,warnings:[]})})
    .mockResolvedValueOnce({ok:true,json:async()=>({registration:{uuid:"uuid-1",name:"Spare USB"}})})
    .mockResolvedValueOnce({ok:true,json:async()=>({drives:[usb]})})
    .mockResolvedValueOnce({ok:true,json:async()=>({registrations:[{uuid:"uuid-1",name:"Spare USB"}]})});
@@ -109,7 +109,7 @@ describe("sign out",()=>{
   const f=vi.fn()
    .mockResolvedValueOnce(authenticatedSession)
    .mockResolvedValueOnce({ok:true,json:async()=>({drives:[usb]})})
-   .mockResolvedValueOnce({ok:true,json:async()=>({registrations:[]})})
+   .mockResolvedValueOnce({ok:true,json:async()=>({registrations:[]})})\n   .mockResolvedValueOnce({ok:true,json:async()=>({status:"healthy",cpu_percent:null,temperature_c:null,memory:null,root_disk:null,uptime_seconds:null,load_average:null,warnings:[]})})
    .mockResolvedValueOnce({ok:false,status:503});
   vi.stubGlobal("fetch",f);
   render(<App/>);

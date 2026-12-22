@@ -17,7 +17,7 @@ describe("NAS dashboard",()=>{
   render(<App/>);expect(await screen.findByRole("heading",{name:"Sign in"})).toBeInTheDocument();
   expect(screen.getByLabelText("Password")).toBeInTheDocument();
  });
- it("shows discovered drive details",async()=>{mockLoad();render(<App/>);expect(await screen.findByText("Test USB")).toBeInTheDocument();expect(screen.getByText("ntfs")).toBeInTheDocument();});
+ it("shows discovered drive details with the correct capacity unit",async()=>{mockLoad();render(<App/>);expect(await screen.findByText("Test USB")).toBeInTheDocument();expect(screen.getByText("ntfs")).toBeInTheDocument();expect(screen.getByText("953.7 MB")).toBeInTheDocument();});
  it("protects the existing data volume",async()=>{mockLoad([{...usb,label:"SG Jaspio Family",status:"protected"}]);render(<App/>);expect(await screen.findByText("SG Jaspio Family")).toBeInTheDocument();expect(screen.getByText("Protected volume")).toBeInTheDocument();expect(screen.queryByRole("button",{name:/register drive/i})).not.toBeInTheDocument();});
  it("shows empty state",async()=>{mockLoad([]);render(<App/>);expect(await screen.findByText("No partitions found")).toBeInTheDocument();});
  it("shows API error",async()=>{

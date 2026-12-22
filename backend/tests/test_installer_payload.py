@@ -91,10 +91,45 @@ def test_existing_app_or_helper_paths_are_never_overwritten(tmp_path):
     package = make_package(tmp_path)
     locations = paths(tmp_path)
     (locations[2] / "rbp-nas-storage").write_text("keep me")
-    with pytest.raises(payload.PayloadInstallError, match="already exists"):
+    with pytest.raises(payload.PayloadInstallError, match="partial or mixed"):
         run_install(package, locations)
     assert (locations[2] / "rbp-nas-storage").read_text() == "keep me"
     assert not locations[0].exists()
+
+
+def test_identical_payload_rerun_is_a_no_op(tmp_path):
+    package = make_package(tmp_path)
+    locations = paths(tmp_path)
+    first = run_install(package, locations)
+    second = run_install(package, locations)
+    assert first["state"] == "core-files-installed-awaiting-runtime"
+    assert second["state"] == "core-files-already-current"
+    assert second["host_modified"] is False
+
+
+def test_payload_rerun_refuses_different_release_without_overwriting(tmp_path):
+    package = make_package(tmp_path)
+    locations = paths(tmp_path)
+    run_install(package, locations)
+    original = (locations[0] / "backend/run.py").read_bytes()
+    manifest_path = package / "manifest.json"
+    manifest = json.loads(manifest_path.read_text())
+    manifest["commit"] = "c" * 40
+    manifest_path.write_text(json.dumps(manifest))
+    with pytest.raises(payload.PayloadInstallError, match="differs"):
+        run_install(package, locations)
+    assert (locations[0] / "backend/run.py").read_bytes() == original
+
+
+def test_payload_rerun_refuses_modified_installed_file(tmp_path):
+    package = make_package(tmp_path)
+    locations = paths(tmp_path)
+    run_install(package, locations)
+    installed = locations[0] / "backend/run.py"
+    installed.write_text("locally modified\n")
+    with pytest.raises(payload.PayloadInstallError, match="differs from the verified release"):
+        run_install(package, locations)
+    assert installed.read_text() == "locally modified\n"
 
 
 def test_bad_helper_python_is_rejected_before_transaction(tmp_path):

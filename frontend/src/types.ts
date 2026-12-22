@@ -8,4 +8,5 @@ export type Drive = {
 export type Registration = {
   uuid: string; name: string; filesystem: string | null;
   label: string | null; model: string | null; created_at: string;
+  share_enabled?: boolean; share_name?: string;
 };

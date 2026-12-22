@@ -163,4 +163,4 @@ Before describing RBP-NAS as ready for other Raspberry Pi owners, verify the ful
 - Never claim completion from a code change alone; report test, CI, and hardware verification separately.
 
 
-Installer progress: checksum-verified archive staging and durable write-ahead regular-file transactions with validated, retryable crash recovery are implemented with regression tests. The actual host installer remains unimplemented; safe directory ownership tracking, package operations, systemd/sudoers validation, explicit owner confirmation, and post-install verification remain required.
+Installer progress: checksum-verified archive staging and durable write-ahead file transactions plus rollback-safe creation of empty directories are implemented with validated, retryable crash recovery and regression tests. The actual host installer remains unimplemented; package operations, systemd/sudoers validation, explicit owner confirmation, and post-install verification remain required.

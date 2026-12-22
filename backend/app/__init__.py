@@ -55,7 +55,7 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
             return samba_runner(operation, uuid, name)
         return subprocess.run(
             ["sudo", "-n", app.config["NAS_SAMBA_HELPER"], operation, uuid, name],
-            check=True, capture_output=True, text=True, timeout=45,
+            check=True, capture_output=True, text=True, timeout=75,
         )
 
     def managed_share_sections():
@@ -229,8 +229,9 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
             app.logger.exception("Samba registration lookup failed")
             return jsonify({"error": "Drive registrations are temporarily unavailable."}), 503
         except subprocess.CalledProcessError as exc:
-            detail = (exc.stderr or "").strip()
-            return jsonify({"error": detail[:240] if detail else "Samba share operation was refused."}), 409
+            detail = (exc.stderr or exc.stdout or "").strip()
+            app.logger.error("Samba helper exited %s: %s", exc.returncode, detail[:500] or "no diagnostic output")
+            return jsonify({"error": detail[:240] if detail else f"Samba helper exited with status {exc.returncode}."}), 409
         except (OSError, subprocess.SubprocessError):
             app.logger.exception("Restricted Samba helper unavailable or failed")
             return jsonify({"error": "The restricted Samba helper is unavailable. No change was confirmed."}), 503

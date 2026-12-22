@@ -7,7 +7,7 @@ from pathlib import Path
 
 
 SYSTEMD_UNIT_DIR = Path("/etc/systemd/system")
-SUDOERS_DIR = Path("/etc/sudoers.d")
+SUDOERS_CANDIDATE_DIR = Path("/var/lib/rbp-nas-installer-candidates/sudoers")
 SYSTEMD_ANALYZE = "/usr/bin/systemd-analyze"
 VISUDO = "/usr/sbin/visudo"
 VALIDATION_TIMEOUT_SECONDS = 15
@@ -67,8 +67,8 @@ def validate_systemd_candidate(path):
 
 
 def validate_sudoers_candidate(path):
-    """Run visudo syntax validation; candidate includes are forbidden by policy."""
-    candidate = _candidate(path, SUDOERS_DIR, "")
+    """Validate a private candidate outside /etc/sudoers.d; includes are forbidden."""
+    candidate = _candidate(path, SUDOERS_CANDIDATE_DIR, "")
     try:
         content = candidate.read_text(encoding="utf-8")
     except (OSError, UnicodeError) as exc:

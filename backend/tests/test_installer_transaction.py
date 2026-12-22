@@ -362,3 +362,22 @@ def test_recovery_rejects_boolean_or_invalid_original_owner_metadata(tmp_path):
             tx.backup_dir, backup_root=tx.backup_root, allowed_roots=(root,)
         )
     assert target.read_text() == "after"
+
+
+def test_recovery_rejects_unsafe_backup_root_parent(tmp_path):
+    root = tmp_path / "opt" / "rbp-nas"
+    root.mkdir(parents=True)
+    target = root / "config"
+    target.write_text("before")
+    tx = transaction(tmp_path, root)
+    tx.__enter__()
+    tx.replace_file(target, b"after")
+    tx.backup_root.parent.chmod(0o777)
+    try:
+        with pytest.raises(transaction_module.TransactionError, match="parent ownership or permissions"):
+            transaction_module.recover_transaction(
+                tx.backup_dir, backup_root=tx.backup_root, allowed_roots=(root,)
+            )
+    finally:
+        tx.backup_root.parent.chmod(0o700)
+    assert target.read_text() == "after"

@@ -35,8 +35,12 @@ def resolve_service_identity(username=DEFAULT_USERNAME, *, user_lookup=None, gro
         account = user_lookup(username)
     except KeyError as exc:
         raise IdentityError(f"Linux account '{username}' does not exist; create it explicitly before installation.") from exc
-    if account.pw_uid == 0:
-        raise IdentityError("The root account cannot run the RBP-NAS web service.")
+    if not isinstance(account.pw_name, str) or not NAME_PATTERN.fullmatch(account.pw_name):
+        raise IdentityError("Resolved Linux account name is invalid.")
+    if not isinstance(account.pw_uid, int) or account.pw_uid <= 0:
+        raise IdentityError("The root or an invalid numeric account ID cannot run the RBP-NAS web service.")
+    if not isinstance(account.pw_gid, int) or account.pw_gid < 0:
+        raise IdentityError("Resolved primary group ID is invalid.")
     try:
         primary_group = group_lookup(account.pw_gid)
     except KeyError as exc:
@@ -59,17 +63,28 @@ def validate_app_dir(app_dir=DEFAULT_APP_DIR):
     path = PurePosixPath(app_dir)
     if not path.is_absolute() or any(part in {".", ".."} for part in path.parts):
         raise IdentityError("Application directory must be normalized and must not contain traversal components.")
-    if str(path) != app_dir:
+    if str(path) != app_dir or app_dir.startswith("//") or "//" in app_dir:
         raise IdentityError("Application directory must not contain duplicate or trailing separators.")
     if path == PurePosixPath("/"):
         raise IdentityError("Application directory cannot be the filesystem root.")
     return str(path)
 
 
-def render_systemd_unit(template, identity, app_dir=DEFAULT_APP_DIR):
-    """Render the reviewed unit template without shell or systemd specifier injection."""
+def validate_identity(identity):
     if not isinstance(identity, ServiceIdentity):
         raise IdentityError("A validated service identity is required.")
+    if not isinstance(identity.username, str) or not NAME_PATTERN.fullmatch(identity.username):
+        raise IdentityError("Linux account name is invalid.")
+    if not isinstance(identity.group_name, str) or not NAME_PATTERN.fullmatch(identity.group_name):
+        raise IdentityError("Linux primary group name is invalid.")
+    if not isinstance(identity.uid, int) or identity.uid <= 0 or not isinstance(identity.gid, int) or identity.gid < 0:
+        raise IdentityError("Numeric account or group ID is invalid.")
+    return identity
+
+
+def render_systemd_unit(template, identity, app_dir=DEFAULT_APP_DIR):
+    """Render the reviewed unit template without shell or systemd specifier injection."""
+    validate_identity(identity)
     directory = validate_app_dir(app_dir)
     replacements = {
         "@NAS_USER@": identity.username,

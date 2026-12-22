@@ -16,12 +16,14 @@ function statusLabel(status: Drive["status"]) {
   return "Not mounted";
 }
 
-type SessionResponse = { authenticated: boolean; csrfToken: string };
+type SessionResponse = { authenticated: boolean; setupRequired: boolean; csrfToken: string };
 export default function App() {
   const [authenticated, setAuthenticated] = useState(false);
   const [sessionReady, setSessionReady] = useState(false);
   const [csrfToken, setCsrfToken] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [setupRequired, setSetupRequired] = useState(false);
   const [loginBusy, setLoginBusy] = useState(false);
   const [loginError, setLoginError] = useState("");
   const [drives, setDrives] = useState<Drive[]>([]);
@@ -99,6 +101,7 @@ export default function App() {
       if (!active) return;
       setCsrfToken(data.csrfToken);
       setAuthenticated(data.authenticated);
+      setSetupRequired(data.setupRequired);
       setSessionReady(true);
       if (data.authenticated) void loadDrives();
       else setLoading(false);
@@ -121,6 +124,23 @@ export default function App() {
       await loadDrives();
     } catch (err) {
       setLoginError(err instanceof Error ? err.message : "Login failed.");
+    } finally { setLoginBusy(false); }
+  }
+
+  async function submitSetup(event: React.FormEvent) {
+    event.preventDefault(); setLoginBusy(true); setLoginError("");
+    try {
+      const response = await fetch("/api/setup", {
+        method: "POST", headers: {"Content-Type":"application/json", "X-CSRF-Token":csrfToken},
+        body: JSON.stringify({password, confirmation:confirmPassword}),
+      });
+      const data = await response.json() as {error?:string; csrfToken?:string};
+      if (!response.ok || !data.csrfToken) throw new Error(data.error || "Initial setup failed.");
+      setCsrfToken(data.csrfToken); setAuthenticated(true); setSetupRequired(false);
+      setPassword(""); setConfirmPassword("");
+      await loadDrives();
+    } catch (err) {
+      setLoginError(err instanceof Error ? err.message : "Initial setup failed.");
     } finally { setLoginBusy(false); }
   }
 
@@ -203,14 +223,19 @@ export default function App() {
 
   if (!sessionReady) return <main className="grid min-h-screen place-items-center bg-slate-50"><p className="text-sm text-slate-500">Connecting to RBP-NAS…</p></main>;
   if (!authenticated) return <main className="grid min-h-screen place-items-center bg-slate-50 px-5">
-    <form onSubmit={submitLogin} className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-7 shadow-sm">
+    <form onSubmit={setupRequired ? submitSetup : submitLogin} className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-7 shadow-sm">
       <div className="mb-5 flex items-center gap-3"><div className="rounded-xl bg-slate-900 p-3 text-white"><FontAwesomeIcon icon={faHardDrive}/></div><div><h1 className="text-lg font-bold">RBP-NAS</h1><p className="text-xs text-slate-500">Storage manager</p></div></div>
-      <h2 className="text-xl font-semibold text-slate-900">Sign in</h2>
-      <p className="mt-1 text-sm text-slate-500">Enter your NAS manager password to continue.</p>
+      <h2 className="text-xl font-semibold text-slate-900">{setupRequired ? "Create administrator password" : "Sign in"}</h2>
+      <p className="mt-1 text-sm text-slate-500">{setupRequired ? "This is the first-run setup. Choose a strong password to secure your NAS manager." : "Enter your NAS manager password to continue."}</p>
       {loginError && <p role="alert" className="mt-4 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{loginError}</p>}
       <label htmlFor="nas-password" className="mt-5 block text-sm font-medium text-slate-700">Password</label>
-      <input id="nas-password" type="password" autoComplete="current-password" required value={password} onChange={event=>setPassword(event.target.value)} className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"/>
-      <button type="submit" disabled={loginBusy||!password} className="mt-4 w-full rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{loginBusy?"Signing in…":"Sign in"}</button>
+      <input id="nas-password" type="password" autoComplete={setupRequired ? "new-password" : "current-password"} minLength={setupRequired ? 12 : undefined} required value={password} onChange={event=>setPassword(event.target.value)} className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"/>
+      {setupRequired && <>
+        <label htmlFor="nas-confirm-password" className="mt-4 block text-sm font-medium text-slate-700">Confirm password</label>
+        <input id="nas-confirm-password" type="password" autoComplete="new-password" minLength={12} required value={confirmPassword} onChange={event=>setConfirmPassword(event.target.value)} className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"/>
+        <p className="mt-2 text-xs text-slate-500">Use at least 12 characters. This password is stored as a salted hash.</p>
+      </>}
+      <button type="submit" disabled={loginBusy||!password||(setupRequired&&(!confirmPassword||password!==confirmPassword))} className="mt-4 w-full rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{loginBusy?(setupRequired?"Saving…":"Signing in…"):(setupRequired?"Secure RBP-NAS":"Sign in")}</button>
     </form>
   </main>;
 

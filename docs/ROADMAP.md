@@ -1,0 +1,127 @@
+# RBP-NAS — Roadmap
+
+This roadmap distinguishes the functioning foundation from the product work still required. A milestone is complete only after implementation, regression tests, documentation, CI, and relevant hardware checks are verified.
+
+## Current baseline — Storage-management foundation
+
+Implemented on `main`:
+
+- Browser dashboard with login, session/CSRF protection, host metrics, read-only USB discovery, registration, and periodic inventory refresh.
+- Restricted storage helper for explicit mount and normal unmount.
+- Restricted Samba helper for managed share enable/disable, candidate validation, backup/rollback, and scoped client disconnect before unmount.
+- Existing Samba shares are preserved outside the RBP-NAS managed block.
+- Regression tests cover helper failures, protected paths, stale FUSE `ENOTCONN`, SMB session release, and systemd network-family requirements.
+- CI runs backend tests, frontend tests, and frontend production build.
+
+This is a working storage-management foundation. It is not yet the complete NAS platform or an all-in-one installer.
+
+## Phase 1 — Logical storage roles
+
+**Goal:** decouple service paths from physical drive names and UUIDs.
+
+Deliverables:
+
+- Define drive, storage-role, dataset, and display-name models.
+- Define a stable role mountpoint convention without breaking current registrations.
+- Add persistent role registry, validation, migration, and backup.
+- Show the service dependencies of each role.
+- Prevent use of the bare mountpoint when the expected UUID is missing or stale.
+- Add tests for role remapping, duplicate assignments, stale devices, and registry recovery.
+
+Release gate: existing drive registrations and mount behavior remain compatible; no service integration may write to an unverified role.
+
+## Phase 2 — Adopt existing system-managed drives
+
+**Goal:** bring existing drives such as the current Seagate into RBP-NAS without losing their current behavior.
+
+Deliverables:
+
+- Discover mounted partitions and existing `/etc/fstab` relationships.
+- Show current mount options, UUID, Samba shares, and application dependencies.
+- Add an explicit adoption workflow with preview, backup, and rollback.
+- Support monitoring and share management before offering mount-lifecycle ownership.
+- Define a safe, reversible migration from existing static mount configuration to role-managed mounts.
+- Preserve data, existing share names, and Syncthing/PiGallery2 paths.
+
+Release gate: test on a spare device and a disposable configuration first. Do not use the live Seagate as a development or test disk.
+
+## Phase 3 — Service integrations
+
+**Goal:** make the intended services visible and safely manageable from the dashboard.
+
+### Samba
+
+Build on the existing managed-share helper, add service health and role-based share mapping, and preserve unmanaged shares.
+
+### Syncthing
+
+Detect and monitor the service; preserve configuration, device identity, folder IDs, and peer relationships; map folders to logical datasets; prove missing-drive protection.
+
+### Tailscale
+
+Detect and monitor installation and connection state; add explicit enrollment and disconnect flows without storing auth keys or changing tailnet policy.
+
+### PiGallery2
+
+Detect and monitor the service; map media libraries to logical datasets; preserve gallery configuration and thumbnails; make initial indexing explicit and resource-aware.
+
+Release gate: each adapter has isolated tests, failure handling, secret redaction, and at least one spare-drive hardware test for storage-dependent behavior.
+
+## Phase 4 — Fresh installation package
+
+**Goal:** install the complete platform on a clean supported Raspberry Pi OS host.
+
+Deliverables:
+
+- Read-only preflight report.
+- Idempotent installer with optional integrations.
+- Supported OS/architecture and package-version matrix.
+- Service account, systemd units, configuration directories, restricted helpers, and permissions.
+- Local secret generation/input without logging secrets.
+- Integration setup and optional-service skips.
+- Post-install verification report and recovery instructions.
+- Safe handling of already-installed components.
+
+Release gate: repeat installation on a clean disposable Pi image; rerun installer and verify it does not duplicate services or overwrite configuration.
+
+## Phase 5 — Safe drive replacement
+
+**Goal:** replace physical media without re-pairing clients or rebuilding service configuration.
+
+Deliverables:
+
+- Explicit role replacement wizard with old and new UUID preview.
+- Non-destructive copy plan and verification where data migration is required.
+- Service quiescence and storage guard during cutover.
+- Stable Syncthing folder IDs and device identities.
+- Stable Samba share names and permissions.
+- Stable PiGallery2 library roots.
+- Rollback to the previous drive if validation fails.
+
+Release gate: exercise missing-drive, wrong-drive, stale-mount, incomplete-copy, failed-service-start, and rollback scenarios using spare media.
+
+## Phase 6 — Update, backup, restore, and release
+
+**Goal:** make the NAS package maintainable after installation.
+
+Deliverables:
+
+- Versioned release artifacts and supported upgrade path.
+- Configuration and registry backups before migrations.
+- Explicit selection of user data included in backups.
+- Protected handling of secrets and private keys.
+- Restore preview and conflict protection.
+- Health verification and rollback after failed updates.
+- Uninstall behavior that preserves user data and service configuration by default.
+
+Release gate: restore a backup onto a clean test host and verify storage roles, service identities, and integrations without overwriting newer data.
+
+## Working rules for every phase
+
+- Work directly on `main` as the project currently does; do not introduce branches unless the project owner changes that workflow.
+- Inspect the complete affected flow before changing it.
+- Every production bug gets a regression test or a documented prevention rule.
+- Investigate and fix every CI failure before moving on.
+- Run backend tests, frontend tests, and production build after relevant changes.
+- Use the spare Ultra drive for hardware tests. Preserve the Seagate data drive.
+- Never claim completion from a code change alone; report test, CI, and hardware verification separately.

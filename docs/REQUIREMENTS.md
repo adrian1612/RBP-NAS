@@ -2,7 +2,7 @@
 
 **Status:** Storage-management foundation implemented; complete NAS platform is the target  
 **Target:** A lightweight, installable Raspberry Pi NAS platform on supported Debian-based Raspberry Pi OS  
-**Goal:** Let a Raspberry Pi owner install RBP-NAS on a supported Pi, connect an extra drive, complete a guided browser setup, and get a personal NAS with storage management plus selected integrations for Samba, Syncthing, Tailscale, and PiGallery2. The current repository is the storage-management foundation; the complete installer, first-run wizard, and service integrations are not implemented yet. See [ARCHITECTURE.md](ARCHITECTURE.md) and [ROADMAP.md](ROADMAP.md).
+**Goal:** Let a Raspberry Pi owner install RBP-NAS on a supported Pi, connect an extra drive, complete a guided browser setup, and get a personal NAS with storage management plus selected integrations for Samba, Syncthing, Tailscale, and PiGallery2. The current repository contains the storage-management foundation, partial installer phases, Debian prerequisite handling, and one-time administrator credential setup. Full installer activation/recovery, the broader integration setup wizard, and Syncthing/Tailscale/PiGallery2 adapters remain incomplete. See [ARCHITECTURE.md](ARCHITECTURE.md) and [ROADMAP.md](ROADMAP.md).
 
 ## 1. Principles
 - Keep the UI simple and lightweight for a 1 GB Raspberry Pi.

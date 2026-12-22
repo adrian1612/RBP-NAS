@@ -44,8 +44,12 @@ def package_status(*, runner=_run):
     installed = []
     missing = []
     for package in REQUIRED_PACKAGES:
-        result = runner([DPKG_QUERY, "-W", "-f=${db:Status-Status}", package])
-        if result.stdout.strip() == "installed":
+        try:
+            result = runner([DPKG_QUERY, "-W", "-f=${db:Status-Status}", package])
+        except PackageInstallError:
+            missing.append(package)
+            continue
+        if result.returncode == 0 and result.stdout.strip() == "installed":
             installed.append(package)
         else:
             missing.append(package)

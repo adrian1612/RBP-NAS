@@ -283,6 +283,7 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
                 enriched["drive_name"] = registration.get("name") if registration else None
                 enriched["current_mountpoints"] = list(drive.get("mountpoints") or []) if drive else []
                 enriched["backing_storage"] = verify_role_backing(item, drive, mountinfo)
+                enriched["backing_storage"].setdefault("service_path_ready", False)
                 # This milestone verifies existing backing storage only. It does
                 # not create or activate the stable service path.
                 enriched["activation"] = "backing-verified-only"

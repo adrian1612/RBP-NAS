@@ -186,15 +186,17 @@ def test_storage_action_requires_csrf(client):
 
 def test_mount_refuses_ineligible_drive(tmp_path):
     calls = []
+    current_drive = {**USB}
     app = create_app(
-        drive_provider=lambda: [{**USB, "removable":False}],
+        drive_provider=lambda: [current_drive],
         registry_path=tmp_path / "registry.json", storage_runner=lambda *args: calls.append(args),
         config={"TESTING": True, "NAS_ADMIN_PASSWORD": "test-password", "SECRET_KEY": "test-secret"},
     )
     client = app.test_client()
     csrf = client.get("/api/session").get_json()["csrfToken"]
     csrf = client.post("/api/login", json={"password":"test-password"}, headers={"X-CSRF-Token":csrf}).get_json()["csrfToken"]
-    client.post("/api/registrations", json={"uuid":"usb-uuid","name":"Spare USB"}, headers={"X-CSRF-Token":csrf})
+    assert client.post("/api/registrations", json={"uuid":"usb-uuid","name":"Spare USB"}, headers={"X-CSRF-Token":csrf}).status_code == 201
+    current_drive["removable"] = False
     response = client.post("/api/storage/mount", json={"uuid":"usb-uuid"}, headers={"X-CSRF-Token":csrf})
     assert response.status_code == 403
     assert calls == []
@@ -204,6 +206,6 @@ def test_restricted_storage_helper_is_valid_python():
     helper = Path(__file__).resolve().parents[1] / "helpers" / "rbp-nas-storage"
     source = helper.read_text(encoding="utf-8")
     compile(source, str(helper), "exec")
-    assert '["mount", "unmount"]' in source
+    assert 'argv[0] not in {"mount", "unmount"}' in source
     assert '"umount", "--"' in source
     assert '"mkfs"' not in source

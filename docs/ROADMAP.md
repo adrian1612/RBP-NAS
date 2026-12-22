@@ -48,10 +48,11 @@ Implemented foundation (metadata-only):
 - Added authenticated `GET /api/roles` and CSRF-protected `POST /api/roles`; creation requires an existing registered drive.
 - Role listing reports connected/registered state and current mountpoints. The API now verifies backing mount identity using host mountinfo major:minor plus the block inventory and checks that the dataset exists beneath the mounted filesystem. The stable role service path remains inactive.
 - Added registry and API regression tests for path traversal, symlinks, duplicate IDs/names, missing registrations, authentication, CSRF, and metadata-only behavior.
+- Added root-owned helper operations for explicit role bind-mount and normal unmount, with UUID/filesystem/removable/kernel-device checks, dataset containment checks, symlink/non-empty-target refusal, post-mount identity verification, and mode-000 unmounted targets. Restricted sudo policy and activation authorization checks include both operations.
 
 Still required:
 
-- A dedicated mount controller that safely publishes the verified backing filesystem at the stable role path; current verification is backing-only and does not make service paths available.
+- Web API integration, durable role-state reconciliation, service dependency records, and verified service gating around the new helper operations. The helper exists but is not yet exposed or used by services.
 - Role remapping/replacement with explicit preview, backup, and rollback.
 - Exact stable role-target activation, unmount protection, and service gating based on verified mount identity.
 - Service dependency records and missing/stale-drive write protection.

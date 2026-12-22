@@ -105,8 +105,8 @@ def test_preflight_warns_about_existing_services_without_blocking(tmp_path):
     report, _ = make_host(tmp_path)
 
     def command(command, timeout=3):
-        if command[:2] == ["systemctl", "is-active"] and command[-1] == "smbd.service":
-            return SimpleNamespace(returncode=0, stdout="active")
+        if command[:2] == ["systemctl", "list-units"]:
+            return SimpleNamespace(returncode=0, stdout="smbd.service loaded active running Samba SMB Daemon\\n")
         return SimpleNamespace(returncode=0, stdout="")
 
     report = preflight.collect_preflight(

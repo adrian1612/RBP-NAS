@@ -4,7 +4,9 @@ import App from "./App";
 afterEach(()=>{cleanup();vi.unstubAllGlobals();});
 const usb={name:"sdb1",path:"/dev/sdb1",size_bytes:1000000000,filesystem:"ntfs",label:"Test USB",uuid:"uuid-1",mountpoints:[],transport:"usb",removable:true,read_only:false,model:"Ultra",serial:"abc",status:"unmounted"};
 function mockLoad(drives=[usb],registrations=[]){
- vi.stubGlobal("fetch",vi.fn().mockResolvedValueOnce({ok:true,json:async()=>({drives})}).mockResolvedValueOnce({ok:true,json:async()=>({registrations})));
+ vi.stubGlobal("fetch",vi.fn()
+  .mockResolvedValueOnce({ok:true,json:async()=>({drives})})
+  .mockResolvedValueOnce({ok:true,json:async()=>({registrations})}));
 }
 describe("NAS dashboard",()=>{
  it("shows discovered drive details",async()=>{mockLoad();render(<App/>);expect(await screen.findByText("Test USB")).toBeInTheDocument();expect(screen.getByText("ntfs")).toBeInTheDocument();});

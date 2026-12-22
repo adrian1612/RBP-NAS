@@ -1,6 +1,7 @@
 import json
 import os
 import sys
+import stat
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -65,7 +66,8 @@ def test_runtime_provisions_as_selected_user_and_records_manifest(tmp_path, monk
     manifest = json.loads((config / "runtime-manifest.json").read_text())
     assert manifest["service_uid"] == service_identity().uid
     assert manifest["python_version"] == "3.13.1"
-    assert len(calls) == 4
+    env_file = config / "rbp-nas.env"
+    env_text = env_file.read_text()\n    assert "NAS_SECRET_KEY=" in env_text\n    assert "NAS_ADMIN_PASSWORD" not in env_text\n    assert stat.S_IMODE(env_file.stat().st_mode) == 0o640\n    assert len(calls) == 4
     assert all(call[0] == sys.executable and "--user" in call for call in calls)
 
 
@@ -77,6 +79,7 @@ def test_existing_runtime_is_never_overwritten(tmp_path, monkeypatch):
             service_identity(), app_dir=app, config_dir=config, backup_root=backup,
         )
     assert not (config / "runtime-manifest.json").exists()
+    assert not (config / "rbp-nas.env").exists()
 
 
 def test_pip_failure_cleans_only_private_staging_runtime(tmp_path, monkeypatch):
@@ -107,7 +110,7 @@ def test_runtime_manifest_write_failure_removes_new_runtime(tmp_path, monkeypatc
         raise OSError("manifest write injected")
 
     monkeypatch.setattr(runtime.FileTransaction, "replace_file", fail_manifest)
-    with pytest.raises(OSError, match="manifest write injected"):
+    with pytest.raises(runtime.RuntimeProvisionError, match="manifest write injected"):
         runtime.provision_runtime(
             service_identity(), app_dir=app, config_dir=config, backup_root=backup,
         )

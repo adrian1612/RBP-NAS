@@ -59,14 +59,42 @@ def install_configuration_candidates(systemd_content, sudoers_content, *, confir
             raise ConfigurationInstallError("Private sudoers candidate directory must not be accessible by group or other users.")
     unit = systemd_dir / "rbp-nas.service"
     policy = sudoers_dir / "rbp-nas"
-    if any(path.exists() or path.is_symlink() for path in (unit, policy)):
-        raise ConfigurationInstallError(
-            "An RBP-NAS systemd or sudoers destination already exists; refusing to overwrite it."
-        )
+    present = [path.exists() or path.is_symlink() for path in (unit, policy)]
+    if any(present):
+        if not all(present):
+            raise ConfigurationInstallError(
+                "Only part of the inactive configuration exists; refusing to repair or overwrite it."
+            )
+        for path in (unit, policy):
+            try:
+                info = path.lstat()
+                if not stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode):
+                    raise ConfigurationInstallError(f"Existing configuration candidate is not a regular file: {path}")
+            except OSError as exc:
+                raise ConfigurationInstallError(f"Existing configuration candidate is unavailable: {path}") from exc
+        if (unit.read_bytes() != systemd_content.encode("utf-8")
+                or policy.read_bytes() != sudoers_content.encode("utf-8")
+                or stat.S_IMODE(unit.stat().st_mode) != 0o644
+                or stat.S_IMODE(policy.stat().st_mode) != 0o440):
+            raise ConfigurationInstallError(
+                "Existing configuration candidates differ from the requested installation; refusing to overwrite."
+            )
+        try:
+            systemd_result = validators.validate_systemd_candidate(unit)
+            sudoers_result = validators.validate_sudoers_candidate(policy)
+        except validators.CandidateValidationError as exc:
+            raise ConfigurationInstallError(f"Existing configuration candidate validation failed: {exc}") from exc
+        return {
+            "state": "configuration-already-current",
+            "systemd_unit": str(unit), "sudoers_candidate": str(policy),
+            "systemd_validation": systemd_result, "sudoers_validation": sudoers_result,
+            "host_modified": False, "systemd_reloaded": False,
+            "sudoers_activated": False, "service_enabled": False, "service_started": False,
+        }
 
     try:
         with FileTransaction(
-            backup_root, allowed_roots=(systemd_dir, candidate_root),
+            backup_root, allowed_roots=(systemd_dir, candidate_parent),
         ) as transaction:
             if not candidate_parent.exists():
                 transaction.create_directory(candidate_parent, mode=0o700)

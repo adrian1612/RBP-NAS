@@ -131,3 +131,24 @@ def test_logout_clears_session(client):
     response = browser.post("/api/logout", headers={"X-CSRF-Token": csrf})
     assert response.status_code == 200
     assert browser.get("/api/drives").status_code == 401
+
+def test_frontend_is_served_from_same_origin(tmp_path):
+    dist = tmp_path / "dist"
+    assets = dist / "assets"
+    assets.mkdir(parents=True)
+    (dist / "index.html").write_text("<html>RBP-NAS frontend</html>", encoding="utf-8")
+    (assets / "app.js").write_text("console.log('ready')", encoding="utf-8")
+    app = create_app(config={"TESTING": True, "NAS_FRONTEND_DIST": str(dist)})
+    client = app.test_client()
+    assert "RBP-NAS frontend" in client.get("/").get_data(as_text=True)
+    assert "RBP-NAS frontend" in client.get("/settings").get_data(as_text=True)
+    assert "console.log" in client.get("/assets/app.js").get_data(as_text=True)
+    assert client.get("/assets/missing.js").status_code == 404
+    assert client.get("/api/unknown").status_code == 404
+
+
+def test_frontend_missing_returns_clear_error(tmp_path):
+    app = create_app(config={"TESTING": True, "NAS_FRONTEND_DIST": str(tmp_path / "missing")})
+    response = app.test_client().get("/")
+    assert response.status_code == 503
+    assert "Frontend build is missing" in response.get_json()["error"]

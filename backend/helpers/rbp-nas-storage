@@ -15,6 +15,7 @@ from pathlib import Path
 
 MOUNT_ROOT = Path("/mnt/rbp-nas")
 ROLE_ROOT = MOUNT_ROOT / "roles"
+ROOT_UID = 0
 ROLE_ID_RE = re.compile(r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$")
 DATASET_SEGMENT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.-]{0,63}$")
 IDENTITY_CONFIG = Path("/etc/rbp-nas/identity.json")
@@ -172,8 +173,8 @@ def role_target(role_id):
     for directory in (MOUNT_ROOT, ROLE_ROOT):
         if directory.exists() or directory.is_symlink():
             info = directory.lstat()
-            if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or stat.S_IMODE(info.st_mode) & 0o022:
-                raise Refusal('Logical role mount parent is unsafe.')
+            if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode) or info.st_uid != ROOT_UID or stat.S_IMODE(info.st_mode) & 0o022:
+                raise Refusal('Logical role mount parent is a symlink, non-directory, or has unsafe ownership or permissions.')
         else:
             directory.mkdir(mode=0o755)
     target = ROLE_ROOT / role_id
@@ -188,7 +189,7 @@ def role_target(role_id):
     mounted = host_run(['findmnt', '--noheadings', '--output', 'TARGET', '--target', str(target)]).stdout.strip()
     if mounted == str(target):
         return target
-    if info.st_uid != 0 or stat.S_IMODE(info.st_mode) != 0:
+    if info.st_uid != ROOT_UID or stat.S_IMODE(info.st_mode) != 0:
         raise Refusal('Unmounted logical role target is not protected against fallback writes.')
     if any(target.iterdir()):
         raise Refusal('Logical role target contains data; refusing to hide it.')

@@ -1,6 +1,7 @@
 import hmac
 import os
 import secrets
+import subprocess
 from datetime import timedelta
 from functools import wraps
 
@@ -16,12 +17,12 @@ from .services.registry import (
 )
 
 
-def create_app(drive_provider=None, registry_path=None, config=None):
+def create_app(drive_provider=None, registry_path=None, config=None, storage_runner=None):
     app = Flask(__name__, static_folder=None)
     repository_root = Path(__file__).resolve().parents[2]
     app.config.update(
         SECRET_KEY=os.environ.get("NAS_SECRET_KEY") or secrets.token_hex(32),
-        NAS_FRONTEND_DIST=os.environ.get("NAS_FRONTEND_DIST", str(repository_root / "frontend" / "dist")),
+        NAS_FRONTEND_DIST=os.environ.get("NAS_FRONTEND_DIST", str(repository_root / "frontend" / "dist")),\n        NAS_STORAGE_HELPER=os.environ.get("NAS_STORAGE_HELPER", "/usr/local/libexec/rbp-nas-storage"),
         NAS_ADMIN_PASSWORD=os.environ.get("NAS_ADMIN_PASSWORD"),
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Strict",
@@ -34,7 +35,7 @@ def create_app(drive_provider=None, registry_path=None, config=None):
 
     provider = drive_provider or discover_drives
     configured_registry_path = registry_path or os.environ.get("NAS_REGISTRY_PATH")
-    registry = DriveRegistry(configured_registry_path or os.path.join(app.instance_path, "registrations.json"))
+    registry = DriveRegistry(configured_registry_path or os.path.join(app.instance_path, "registrations.json"))\n    allowed_filesystems = {"ntfs", "exfat", "vfat", "ext4"}\n\n    def run_storage_helper(operation, uuid, filesystem, name):\n        if storage_runner:\n            return storage_runner(operation, uuid, filesystem, name)\n        return subprocess.run(\n            ["sudo", "-n", app.config["NAS_STORAGE_HELPER"], operation, uuid, filesystem, name],\n            check=True, capture_output=True, text=True, timeout=30,\n        )
 
     def csrf_token():
         token = session.get("csrf_token")

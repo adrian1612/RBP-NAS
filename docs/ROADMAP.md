@@ -27,7 +27,7 @@ Before implementing the full service integrations, make the existing core instal
 
 Required sequence:
 
-1. Installer identity building blocks implemented: `installer/identity.py` validates an existing non-root account and its actual primary group, renders the parameterized systemd template for a validated absolute application path, and prepares the username-only helper identity JSON. The storage and Samba helpers consume that trusted configuration. Implemented in part: the static payload is transactionally installed, the selected service account receives a private Python runtime, persistent secret and registry state are provisioned, and the service unit plus private sudoers candidate are installed and validated. Still required: OS package prerequisites, first-run administrator credential setup, sudoers activation, systemd daemon-reload/enable/start, post-install verification, and full rerun/recovery behavior.
+1. Installer identity building blocks implemented: `installer/identity.py` validates an existing non-root account and its actual primary group, renders the parameterized systemd template for a validated absolute application path, and prepares the username-only helper identity JSON. The storage and Samba helpers consume that trusted configuration. Implemented in part: the static payload is transactionally installed, the selected service account receives a private Python runtime, persistent secret and registry state are provisioned, and the service unit plus private sudoers candidate are installed and validated. Still required: complete rerun/idempotency, recovery UX, broader post-install verification, and clean-host compatibility testing.
 2. Implemented foundation: `python3 installer/preflight.py` runs a read-only preflight for Raspberry Pi OS/Debian 13, 64-bit ARM, systemd, apt, memory, root free space, outbound HTTPS, dashboard port, active known services, and existing mounted block devices. It reports existing services/mounts as warnings and blocks unsupported or unsafe prerequisites. The model compatibility warning remains informational until the tested hardware matrix is published.
 3. Packaging foundation implemented: CI builds the frontend away from the Raspberry Pi, assembles a minimal deployment archive with a manifest and SHA-256 checksum, and uploads it as a short-lived workflow artifact. Archive verification and bounded staging are now implemented in installer/archive.py, with checksum, manifest, path, link, duplicate-entry, and size-limit checks plus isolated extraction tests. Still required: publish immutable versioned release assets and complete the idempotent install/upgrade/recovery workflow, including OS package prerequisites, first-run credential setup, activation, and post-install verification.
 4. Add first-run state and a browser setup wizard.
@@ -163,7 +163,7 @@ Before describing RBP-NAS as ready for other Raspberry Pi owners, verify the ful
 - Never claim completion from a code change alone; report test, CI, and hardware verification separately.
 
 
-Installer progress: checksum-verified archive staging and durable write-ahead file transactions plus rollback-safe creation of empty directories are implemented with validated, retryable crash recovery and regression tests. The actual host installer remains unimplemented; package operations, systemd/sudoers activation, explicit owner confirmation, and post-install verification remain required. Read-only candidate validators and a fixed helper-only sudoers policy generator are implemented; real-host authorization verification remains outstanding.
+Installer progress: the repository now has read-only preflight, explicit Debian prerequisites, verified archive staging, transactional static payload/runtime/configuration phases, first-run password setup, and separately confirmed service activation with mocked failure/rollback tests. This is still a partial installer: complete idempotent reruns, recovery UX, broader post-install verification, and clean-host hardware/OS compatibility testing remain.
 
 
 ### Installer coordinator progress
@@ -177,7 +177,7 @@ Installer progress: checksum-verified archive staging and durable write-ahead fi
 
 - Implemented: `installer/payload.py` installs the verified static application tree, fixed storage/Samba helpers, username-only trusted identity file, and an ownership/hash manifest using the durable file/directory transaction journal.
 - Implemented: the payload phase requires root execution and a separate exact owner confirmation, rejects existing app/helper/config destinations instead of merging or overwriting, syntax-checks privileged helpers before mutation, and rolls back injected failures.
-- Implemented in the subsequent runtime/configuration milestone: service-account virtualenv provisioning, persistent secret/registry configuration, and inactive systemd/private sudoers candidate installation and validation. Still not implemented: OS package prerequisites, first-run administrator credentials, sudoers activation, daemon reload, service enable/start, post-install health checks, and full rerun/idempotency behavior. This remains an inactive partial installation.
+- Implemented in the subsequent runtime/configuration milestone: service-account virtualenv provisioning, persistent secret/registry configuration, and inactive systemd/private sudoers candidate installation and validation. At the time this runtime/configuration milestone was first delivered, activation and prerequisites were still pending. Those phases are now implemented in the later milestones below; full rerun/idempotency and recovery behavior remain pending.
 
 
 ### Runtime and inactive configuration milestone
@@ -197,7 +197,7 @@ Installer progress: checksum-verified archive staging and durable write-ahead fi
 - Implemented: `GET /api/session` reports whether first-run setup is required. The frontend now presents a create-password screen when no administrator credential exists.
 - Implemented: `POST /api/setup` is CSRF-protected and one-time, enforces matching passwords of at least 12 characters, stores only a salted PBKDF2-HMAC-SHA256 digest (600,000 iterations) in service-owned `/var/lib/rbp-nas/auth.json` with mode 0600, and signs the owner in after success.
 - Implemented: existing deployments using the legacy `NAS_ADMIN_PASSWORD` environment setting remain compatible.
-- Still not implemented: login throttling/account lockout, a supported credential reset/recovery flow, sudoers activation, systemd service activation, and post-install verification.
+- Still not implemented: login throttling/account lockout, a supported credential reset/recovery flow, complete rerun/recovery behavior, and broader post-install verification.
 - No Pi deployment or live service activation was performed.
 
 

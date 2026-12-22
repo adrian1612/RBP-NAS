@@ -85,10 +85,10 @@ export default function App() {
   useEffect(() => {
     if (!authenticated) return;
     const timer = window.setInterval(() => {
-      if (!inventoryInFlight.current) void loadDrives(false);
+      if (!inventoryInFlight.current && storageBusy === null && !saving) void loadDrives(false);
     }, 10000);
     return () => window.clearInterval(timer);
-  }, [authenticated, loadDrives]);
+  }, [authenticated, loadDrives, storageBusy, saving]);
 
   useEffect(() => {
     let active = true;

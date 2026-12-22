@@ -25,6 +25,8 @@
 ### Dashboard / discovery
 - Show authenticated server health and read-only Raspberry Pi metrics: CPU utilization, CPU temperature, memory use, root filesystem use, uptime, and load average.
 - Refresh server metrics automatically every 10 seconds; unavailable sensors must display as unavailable rather than fabricated values.
+- Show Raspberry Pi firmware power flags from vcgencmd get_throttled: current and since-boot undervoltage, throttling/frequency-cap, and soft-temperature-limit events. This is event/status monitoring, not a measured voltage in volts.
+- Power monitoring must use a fixed argument-array subprocess call with a short timeout, no shell, no elevated privileges, and graceful unavailable handling when vcgencmd is missing or fails.
 - Display a degraded health state and warnings for high CPU temperature (75°C warning, 80°C critical), memory use (90%), or root filesystem use (90%).
 - Collect metrics from procfs, sysfs, and read-only filesystem statistics; do not require root, shell commands, extra services, or third-party monitoring agents.
 - List connected disk partitions and show model, label, capacity, filesystem, UUID, device path, and mount point.
@@ -115,7 +117,7 @@ Formatting, partitioning, filesystem repair, RAID, LVM, ZFS, encryption manageme
 - `GET /api/registrations` includes each registration's generated share name and enabled state.
 
 ## 7. Test requirements
-**Backend:** authentication, session, CSRF, lsblk parsing, missing fields, protected mount points, command failures/timeouts, system metric parsing, missing sensors, CPU sampling, health thresholds, and API responses. Mock OS commands; no root or physical disks required.
+**Backend:** authentication, session, CSRF, lsblk parsing, missing fields, protected mount points, command failures/timeouts, system metric parsing, missing sensors, CPU sampling, health thresholds, power-flag parsing, command failure/timeout handling, and API responses. Mock OS commands; no root or physical disks required.
 
 **Frontend:** login, loading, populated, empty, refresh, registration, error states, and server health metrics/warnings. No Raspberry Pi required.
 

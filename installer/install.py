@@ -67,6 +67,8 @@ def build_install_plan(archive_path, checksum_path=None, *, username="admin",
         "planned_host_changes": [
             {"path": selected_app_dir, "purpose": "application files and runtime"},
             {"path": "/etc/rbp-nas/identity.json", "purpose": "trusted helper identity"},
+            {"path": "/etc/rbp-nas/rbp-nas.env", "purpose": "persistent application secret and runtime settings"},
+            {"path": "/var/lib/rbp-nas", "purpose": "service-owned registration state"},
             {"path": "/etc/systemd/system/rbp-nas.service", "purpose": "dashboard service unit"},
             {"path": "/etc/sudoers.d/rbp-nas", "purpose": "restricted helper authorization"},
             {"path": "/usr/local/libexec/rbp-nas-storage", "purpose": "storage helper"},
@@ -77,6 +79,7 @@ def build_install_plan(archive_path, checksum_path=None, *, username="admin",
             "systemd": rendered_unit,
             "identity": identity_json,
             "sudoers": sudoers_text,
+            "identity_record": selected_identity,
         },
     }
 
@@ -161,14 +164,14 @@ def main(argv=None):
             if args.install_core:
                 installed = payload.install_core_payload(
                     result["package"]["staging_directory"],
-                    identity.resolve_service_identity(args.username),
+                    plan["_candidates"]["identity_record"],
                     app_dir=args.app_dir,
                     confirmation=args.install_core_confirm,
                 )
                 print(json.dumps(installed, indent=2))
                 if args.provision_runtime:
                     provisioned = runtime.provision_runtime(
-                        identity.resolve_service_identity(args.username), app_dir=args.app_dir,
+                        plan["_candidates"]["identity_record"], app_dir=args.app_dir,
                     )
                     print(json.dumps(provisioned, indent=2))
                     if args.install_config:

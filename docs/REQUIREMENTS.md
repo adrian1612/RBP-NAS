@@ -1,14 +1,19 @@
 # RBP-NAS — Product Requirements
 
-**Status:** Production web runtime, security baseline, and metadata-only registration  
-**Target:** Raspberry Pi 3 Model B, Debian-based Raspberry Pi OS  
-**Goal:** A simple browser interface for managing USB storage without routine SSH access.
+**Status:** Storage-management foundation implemented; complete NAS platform is the target  
+**Target:** A lightweight, installable Raspberry Pi NAS platform on supported Debian-based Raspberry Pi OS  
+**Goal:** One browser-based control plane for safe storage management and the NAS services that use that storage: Samba, Syncthing, Tailscale, and PiGallery2. The current repository does not yet implement the full installer or all service integrations. See [ARCHITECTURE.md](ARCHITECTURE.md) and [ROADMAP.md](ROADMAP.md).
 
 ## 1. Principles
 - Keep the UI simple and lightweight for a 1 GB Raspberry Pi.
 - Discover first; explain status; require explicit confirmation before changes.
-- Preserve existing data and services: Seagate drive, Samba, Syncthing, PiGallery2, and Tailscale.
-- No Docker, heavyweight admin suite, or unnecessary database.
+- Preserve existing data and services: drives, Samba shares, Syncthing identities/folders, PiGallery2 libraries, and Tailscale enrollment.
+- Treat the web dashboard as the control plane; the integrated services remain responsible for their own data and protocol behavior.
+- Separate physical drive UUIDs from stable logical storage roles and service-facing dataset paths.
+- Keep missing or stale storage unavailable; never let a dependent service write into an empty mountpoint on the Pi root filesystem.
+- The target platform includes Samba, Syncthing, Tailscale, and PiGallery2 integrations, but documentation must distinguish planned integrations from implemented code.
+- Provide a repeatable, idempotent installer and safe upgrade/recovery path as later product milestones.
+- No Docker, heavyweight admin suite, or unnecessary database by default.
 
 ## 2. Technology
 | Layer | Technology |
@@ -91,7 +96,7 @@
 - Polling must not overlap inventory requests, interrupt an in-progress storage action, or block the dashboard when discovery fails.
 
 ## 4. Out of scope
-Formatting, partitioning, filesystem repair, RAID, LVM, ZFS, encryption management, file browser, media gallery, backup scheduler, account administration, and public-internet exposure.
+Formatting, partitioning, filesystem repair, RAID, LVM, ZFS, encryption management, a general-purpose file browser, media editing, arbitrary account administration, and direct public-internet exposure. PiGallery2 integration and platform configuration backup/restore are in scope; destructive disk initialization and unattended data deletion are not.
 
 ## 5. Mandatory safety guardrails
 1. Never execute formatting, partitioning, wiping, or filesystem-repair tools (mkfs, fdisk, parted, wipefs, fsck, etc.).
@@ -138,11 +143,65 @@ Formatting, partitioning, filesystem repair, RAID, LVM, ZFS, encryption manageme
 - Backend and frontend tests pass in GitHub Actions.
 
 ## 9. Delivery phases
-1. Foundation: requirements, read-only discovery, UI shell, unit tests, CI.
-2. Registration and security: persistent metadata registry, safe names, password login, CSRF.
-3. Mount lifecycle: isolated privileged helper, confirmations, rollback, tests.
-4. Samba integration: additive share management, validation, rollback.
-5. Device events: read-only automatic inventory refresh and safe disconnect/reconnect using UUID identity; test with the spare USB drive.
+
+The current implementation status and full phase sequence are maintained in [ROADMAP.md](ROADMAP.md). The next product-level work is logical storage roles and safe adoption of existing system-managed drives, followed by service integrations, the installer, drive replacement, and lifecycle tooling.
+
+
+## 10. Complete NAS platform requirements
+
+These requirements describe the target product. They are not claims that all integrations are implemented today.
+
+### Storage roles and drive replacement
+- Separate physical filesystem UUID, logical storage role, user-facing display name, and dataset path.
+- Services must consume stable logical role/dataset paths rather than device paths, drive labels, USB ports, or mutable display names.
+- Adopt existing mounted drives, including current `/etc/fstab` drives, only through an explicit previewed workflow with configuration backup and rollback.
+- A replacement drive must be verified by UUID and filesystem and explicitly assigned to an existing role. Do not infer replacement from matching labels.
+- Preserve stable service-facing paths, Syncthing device identities and folder IDs, Samba share names, and PiGallery2 library configuration through replacement.
+- Any data copy must be non-destructive, conflict-aware, and verified before activation. Keep the old source untouched until the user accepts completion.
+- Quiesce or safely gate dependent writers during cutover. If the selected role is missing, no dependent service may write to its bare mountpoint on the root filesystem.
+
+### Syncthing
+- Detect and report installation, version, service state, and folder health.
+- Preserve upstream configuration, device identities/keys, folder IDs, folder settings, ignore rules, and peer relationships.
+- Map folders to logical storage roles/datasets without automatically changing sync direction or trust.
+- A missing or stale storage role must make its folder unavailable or safely gate the dependent service; it must never look like a valid empty destination.
+- Never require phones to be re-paired solely because a physical drive was replaced.
+
+### Tailscale
+- Detect installation, version, service state, and connection status.
+- Enrollment and disconnect require explicit user action through a supported authorization flow.
+- Never commit, log, expose, or unnecessarily persist reusable auth keys.
+- Do not silently modify tailnet ACLs, routes, DNS, or device authorization. Tailscale presence never bypasses RBP-NAS authentication.
+
+### PiGallery2
+- Detect and report service/version and media-library health.
+- Preserve existing configuration, thumbnails, metadata, and library identity.
+- Map photo/video libraries to logical storage roles/datasets. Read-only media access is preferred.
+- Do not index or write to a bare mountpoint when the media drive is absent.
+- Initial full-library indexing must be user-controlled and resource-aware for low-memory Raspberry Pi devices.
+
+### Installer and first-run setup
+- Provide a documented, repeatable installer for a clean supported Raspberry Pi OS installation.
+- Preflight OS release, architecture, memory, disk space, network, existing services, mounts, and port conflicts before making changes.
+- Install the core application and explicitly selected integrations using documented supported package/version sources.
+- Detect existing services and offer preserve/adopt/skip choices; never overwrite their configuration by default.
+- Installer reruns must be idempotent and must not duplicate units, reset credentials, or recreate configuration.
+- Generate or collect secrets locally, keep them out of logs and Git, and install least-privilege service accounts, systemd units, and narrowly scoped helpers.
+- Back up configuration before changes, validate candidates, and provide rollback and a final verification report.
+- Never format or repartition a drive as part of installation.
+
+### Updates, backup, restore, and uninstall
+- Updates preserve the registry, secrets, service identities, folder IDs, Samba shares, integration configuration, and user data.
+- Configuration migrations are versioned, backed up, validated, and recoverable.
+- Backups clearly distinguish application metadata/configuration, secrets, and user data; secret-bearing backups must be protected.
+- Restore previews conflicts and must not silently overwrite newer data or existing service identities.
+- Uninstall leaves user data and existing service configuration untouched unless the user separately confirms removal.
+
+## 11. Current implementation boundary
+
+The current `main` branch implements the web dashboard, authentication/CSRF, host metrics, read-only drive inventory, UUID-based metadata registration, explicit storage mount/unmount via a restricted helper, per-drive managed Samba share controls, automatic inventory refresh, and regression coverage for the storage/Samba safety cases.
+
+The repository does not yet contain a complete installer or integrated Syncthing, Tailscale, or PiGallery2 adapters. It also does not yet provide logical storage-role replacement or full adoption of existing system-managed drives. Existing installations of those services must remain untouched while the storage-management foundation is used.
 
 
 ## Storage helper diagnostics

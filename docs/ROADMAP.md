@@ -2,6 +2,12 @@
 
 This roadmap distinguishes the functioning foundation from the product work still required. A milestone is complete only after implementation, regression tests, documentation, CI, and relevant hardware checks are verified.
 
+## Product outcome
+
+A Raspberry Pi owner with a supported Pi, network access, and an extra suitable USB drive should be able to install RBP-NAS, complete a guided browser setup, and leave with a working personal NAS. The installation flow should hide routine Linux service configuration while remaining transparent about every privileged change and every existing drive/service it detects.
+
+The first public-ready release must have a tested hardware/OS compatibility matrix and a documented path from a clean supported OS image to a verified NAS. “One install path” does not mean silently formatting a disk or overwriting existing services.
+
 ## Current baseline — Storage-management foundation
 
 Implemented on `main`:
@@ -115,6 +121,21 @@ Deliverables:
 - Uninstall behavior that preserves user data and service configuration by default.
 
 Release gate: restore a backup onto a clean test host and verify storage roles, service identities, and integrations without overwriting newer data.
+
+## First customer-ready release gate
+
+Before describing RBP-NAS as ready for other Raspberry Pi owners, verify the full journey on clean test images for every model/OS combination listed as supported:
+
+- Install from the documented single entry point and complete preflight without manual configuration-file edits.
+- Finish browser-based first-run setup and choose optional services.
+- Attach and register a spare drive containing either test data or no data; no drive is automatically formatted.
+- Access files through the configured Samba share.
+- Verify a mapped Syncthing folder without changing device or folder identity during storage-role changes.
+- Verify Tailscale enrollment only after explicit user authorization.
+- Verify PiGallery2 reads the selected library and does not scan an absent drive's bare mountpoint.
+- Reboot and verify selected services, mount guards, and dashboard health recover correctly.
+- Rerun the installer and verify idempotency and preservation of all user configuration/data.
+- Test at least one absent-drive, stale-mount, and failed-service recovery scenario.
 
 ## Working rules for every phase
 

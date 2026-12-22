@@ -98,3 +98,11 @@ def test_helpers_reject_missing_selected_account(monkeypatch):
         assert "does not exist" in str(exc)
     else:
         raise AssertionError("A missing account must fail closed")
+
+def test_parameterized_systemd_template_leaves_account_and_path_for_installer():
+    template = (ROOT.parent.parent / "deploy" / "rbp-nas.service.in").read_text(encoding="utf-8")
+    assert "User=@NAS_USER@" in template
+    assert "Group=@NAS_GROUP@" in template
+    assert "WorkingDirectory=@NAS_APP_DIR@/backend" in template
+    assert "ExecStart=@NAS_APP_DIR@/backend/.venv/bin/python @NAS_APP_DIR@/backend/run.py" in template
+    assert "AF_NETLINK" in template

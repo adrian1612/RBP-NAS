@@ -10,9 +10,9 @@ import os
 import re
 import stat
 import tempfile
-from datetime import datetime, timezone
+import os
 from pathlib import Path
-
+from datetime import datetime, timezone
 from .registry import validate_friendly_name
 
 SCHEMA_VERSION = 1
@@ -194,3 +194,84 @@ class StorageRoleRegistry:
                     pass
                 except OSError:
                     pass
+
+
+
+def _unescape_mountinfo(value):
+    """Decode the octal escapes defined by /proc/*/mountinfo."""
+    return re.sub(r"\\([0-7]{3})", lambda match: chr(int(match.group(1), 8)), value)
+
+
+def parse_mountinfo(content):
+    """Return mount records keyed by kernel major:minor device identity."""
+    if not isinstance(content, str):
+        raise RoleRegistryError("Mount information is unavailable.")
+    records = []
+    for line in content.splitlines():
+        try:
+            before, after = line.split(" - ", 1)
+            left = before.split()
+            right = after.split()
+            if len(left) < 6 or len(right) < 2 or not re.fullmatch(r"\\d+:\\d+", left[2]):
+                raise ValueError("invalid mountinfo record")
+            records.append({
+                "major_minor": left[2],
+                "mountpoint": _unescape_mountinfo(left[4]),
+                "filesystem": right[0],
+                "source": _unescape_mountinfo(right[1]),
+            })
+        except (ValueError, IndexError) as exc:
+            raise RoleRegistryError("Kernel mount information is malformed.") from exc
+    return records
+
+
+def verify_role_backing(role, drive, mountinfo, stat_func=None, realpath_func=None):
+    """Verify the currently mounted backing dataset, without creating paths.
+
+    This does not activate the future stable role mount path. It proves only
+    that the registered filesystem is mounted at one of its discovered current
+    mountpoints and that the selected dataset is an existing directory beneath it.
+    """
+    stat_func = stat_func or os.stat
+    realpath_func = realpath_func or os.path.realpath
+    if not isinstance(drive, dict) or drive.get("uuid") != role.get("uuid"):
+        return {"status": "missing", "verified": False, "reason": "Expected drive is not connected."}
+    if drive.get("filesystem") != role.get("filesystem"):
+        return {"status": "identity-mismatch", "verified": False, "reason": "Connected filesystem type does not match the role."}
+    if not drive.get("removable") or drive.get("read_only"):
+        return {"status": "unsafe", "verified": False, "reason": "Backing drive is not a writable removable volume."}
+    major_minor = drive.get("major_minor")
+    if not isinstance(major_minor, str) or not re.fullmatch(r"\\d+:\\d+", major_minor):
+        return {"status": "unverified", "verified": False, "reason": "Kernel device identity is unavailable."}
+    records = [item for item in parse_mountinfo(mountinfo)
+               if item["major_minor"] == major_minor]
+    drive_mountpoints = drive.get("mountpoints") or []
+    matches = [item for item in records
+               if item["mountpoint"] in drive_mountpoints]
+    if len(matches) != 1:
+        return {"status": "unmounted" if not matches else "ambiguous", "verified": False,
+                "reason": "The expected filesystem is not mounted at exactly one discovered mountpoint."}
+    mountpoint = matches[0]["mountpoint"]
+    if not mountpoint.startswith("/") or mountpoint == "/":
+        return {"status": "unsafe", "verified": False, "reason": "Root and non-absolute mount targets cannot back a storage role."}
+    dataset = role.get("dataset") or ""
+    candidate = os.path.join(mountpoint, *dataset.split("/")) if dataset else mountpoint
+    try:
+        root_real = realpath_func(mountpoint)
+        candidate_real = realpath_func(candidate)
+        if os.path.commonpath([root_real, candidate_real]) != root_real:
+            return {"status": "unsafe-dataset", "verified": False, "reason": "Dataset resolves outside its mounted filesystem."}
+        metadata = stat_func(candidate)
+        if not __import__("stat").S_ISDIR(metadata.st_mode):
+            return {"status": "dataset-missing", "verified": False, "reason": "The selected dataset directory does not exist."}
+    except (OSError, ValueError):
+        return {"status": "dataset-missing", "verified": False, "reason": "The selected dataset directory is unavailable."}
+    return {
+        "status": "backing-verified",
+        "verified": True,
+        "mountpoint": mountpoint,
+        "dataset_path": candidate,
+        "filesystem": matches[0]["filesystem"],
+        "service_path_ready": False,
+        "reason": "Backing filesystem and dataset verified; stable role mount is not activated.",
+    }

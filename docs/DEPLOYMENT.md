@@ -1,53 +1,97 @@
 # Production deployment
 
-This document describes the runtime layout. It does not install anything on the Raspberry Pi.
+This guide separates the unprivileged web application from privileged drive and Samba operations. Follow the stages in order; do not install either privileged helper until the web application is running and the spare USB drive has been positively identified.
 
 ## Runtime
 
-- Waitress runs Flask as an unprivileged Linux user.
-- Flask serves the compiled React app and the API from the same origin.
-- The frontend must be built before the service starts.
-- The default listen address is 127.0.0.1. Use 0.0.0.0 only for trusted-LAN access.
-- No Docker, reverse proxy, or root web process is required. Privileged storage and Samba changes are delegated to two fixed, narrowly scoped helpers.
+- Waitress runs Flask as the unprivileged Linux user `admin`.
+- Flask serves the compiled React app and API from one origin.
+- The service binds to loopback by default. Set `NAS_HOST=0.0.0.0` only for trusted-LAN access.
+- No Docker, reverse proxy, or root web process is required.
+- Privileged storage and Samba changes are delegated to two fixed helpers, installed separately.
 
-## Environment
+## Stage 1 — Install the web application only
 
-Keep these values in a root-readable environment file, not in Git:
+The commands below assume the repository is installed at `/home/admin/apps/rbp-nas` and the existing Linux account is `admin`.
 
-- NAS_ADMIN_PASSWORD: long unique password.
-- NAS_SECRET_KEY: persistent random secret generated once.
-- NAS_REGISTRY_PATH: persistent registry file, planned location /var/lib/rbp-nas/registrations.json.
-- NAS_HOST: default 127.0.0.1; set 0.0.0.0 for LAN access.
-- NAS_PORT: default 5000.
-- NAS_FRONTEND_DIST: optional frontend build path.
-- NAS_COOKIE_SECURE: enable only when HTTPS is configured.
+Clone the repository:
 
-The service account must be able to write the registry directory. The app itself must not run as root.
+    cd /home/admin/apps
+    git clone https://github.com/adrian1612/RBP-NAS.git rbp-nas
+    cd /home/admin/apps/rbp-nas
 
-## Build and start
-
-From a development checkout:
+Build the frontend:
 
     cd frontend
     npm ci
     npm run build
-    cd ../backend
-    python -m venv .venv
-    . .venv/bin/activate
-    pip install -r requirements.txt
-    NAS_ADMIN_PASSWORD='set-outside-the-repository' NAS_SECRET_KEY='persistent-random-secret' python run.py
+    cd ..
 
-For an actual Raspberry Pi deployment, generate secrets locally on the Pi and store them in a permission-restricted environment file. Do not paste secrets into chat or commit them.
+Create the Python environment:
 
-## Safety boundary
+    cd backend
+    python3 -m venv .venv
+    .venv/bin/pip install -r requirements.txt
+    cd ..
 
-The web process remains unprivileged. Mount/unmount and Samba share operations are available in the API, but remain unavailable until their respective helpers are manually installed and narrowly authorized. No formatting, partitioning, filesystem repair, or fstab edits are implemented.
+Create the persistent registry directory and protected environment directory:
 
-## Restricted storage helper (not yet installed)
+    sudo install -d -o admin -g admin -m 0750 /var/lib/rbp-nas
+    sudo install -d -o root -g admin -m 0750 /etc/rbp-nas
+
+Create `/etc/rbp-nas/rbp-nas.env` with these values. Generate the secret locally on the Pi with `openssl rand -hex 32`; choose a long, unique admin password yourself. Do not paste either secret into chat or commit them.
+
+    NAS_ADMIN_PASSWORD=replace-with-a-long-unique-password
+    NAS_SECRET_KEY=paste-the-output-of-openssl-rand-hex-32
+    NAS_REGISTRY_PATH=/var/lib/rbp-nas/registrations.json
+    NAS_HOST=0.0.0.0
+    NAS_PORT=5000
+    NAS_FRONTEND_DIST=/home/admin/apps/rbp-nas/frontend/dist
+    NAS_COOKIE_SECURE=0
+
+Set restrictive permissions:
+
+    sudo chown root:admin /etc/rbp-nas/rbp-nas.env
+    sudo chmod 0640 /etc/rbp-nas/rbp-nas.env
+
+Install and start the systemd service:
+
+    sudo install -o root -g root -m 0644 deploy/rbp-nas.service /etc/systemd/system/rbp-nas.service
+    sudo systemctl daemon-reload
+    sudo systemctl enable --now rbp-nas
+    sudo systemctl status rbp-nas --no-pager
+
+Check the local health endpoint:
+
+    curl http://127.0.0.1:5000/api/health
+
+Then open `http://<PI-LAN-IP>:5000` from a device on the trusted home network and sign in with the password configured in the environment file. Do not expose this HTTP service to the public internet. The Secure cookie option must remain disabled for this local HTTP setup; enable it only after HTTPS is configured.
+
+The systemd unit runs as `admin`, not root. It keeps the repository read-only to the service and applies basic process hardening. It intentionally does not use `NoNewPrivileges` or a private device namespace because later, separately authorized helper processes need to perform narrowly scoped privileged operations.
+
+**Stage 1 does not install privileged helpers or sudoers rules.** Drive discovery, registration, and the dashboard can be tested. Mount, unmount, and Samba actions must remain unavailable until their helpers are reviewed and installed in later stages.
+
+## Environment reference
+
+Keep these values in `/etc/rbp-nas/rbp-nas.env`, never in Git:
+
+- `NAS_ADMIN_PASSWORD`: long unique sign-in password.
+- `NAS_SECRET_KEY`: persistent random secret generated once.
+- `NAS_REGISTRY_PATH`: persistent registration file, normally `/var/lib/rbp-nas/registrations.json`.
+- `NAS_HOST`: default `127.0.0.1`; use `0.0.0.0` for trusted-LAN access.
+- `NAS_PORT`: default `5000`.
+- `NAS_FRONTEND_DIST`: compiled frontend directory.
+- `NAS_COOKIE_SECURE`: enable only when HTTPS is configured.
+
+The service account must be able to read the environment file and write the registry directory. The environment file must not be readable by other users.
+
+## Stage 2 — Restricted storage helper (not yet installed)
+
+Do not proceed until Stage 1 is healthy and the spare Ultra USB drive has been identified by its current UUID, label, filesystem, and device path. Never use the Seagate data drive for testing.
 
 Mount and unmount API requests call one fixed helper through non-interactive sudo. The web process does not run as root and cannot pass arbitrary commands. The helper accepts only an operation, filesystem UUID, filesystem type, and registered friendly name. It independently checks the live block-device inventory before acting.
 
-For a future deployment, an administrator must manually install and review the helper:
+For a future test deployment, an administrator must manually install and review the helper:
 
     sudo install -o root -g root -m 0755 backend/helpers/rbp-nas-storage /usr/local/libexec/rbp-nas-storage
 
@@ -55,30 +99,31 @@ Create a sudoers drop-in with `visudo` (adjust the service account if it is not 
 
     admin ALL=(root) NOPASSWD: /usr/local/libexec/rbp-nas-storage
 
-The helper file and its parent directory must remain owned by root and not writable by the service account. Validate the sudoers file with `visudo -cf /etc/sudoers.d/rbp-nas-storage`. Do not grant the web account access to any other sudo command.
+Validate the sudoers file with `visudo -cf /etc/sudoers.d/rbp-nas-storage`. The helper file and its parent directory must remain owned by root and not writable by the service account. Do not grant the web account access to any other sudo command.
 
 Managed mount locations are created only under `/mnt/rbp-nas/<registered-name>`. Supported filesystems are NTFS, exFAT, FAT (vfat), and ext4. The helper does not format, repair, partition, edit fstab, or change Samba. It refuses protected/non-removable/read-only partitions, mismatched UUID/filesystem metadata, already-mounted partitions, and unmounts not located at the expected managed path. Unmount uses a normal `umount`; it never uses force or lazy unmount.
 
-**Important:** This helper is committed as source code only. It has not been installed or granted sudo permission on the Raspberry Pi. Do not enable the API until it has been reviewed and tested with the spare USB drive.
+**Important:** This helper is committed as source code only. It has not been installed or granted sudo permission on the Raspberry Pi.
 
+## Stage 3 — Restricted Samba helper (not yet installed)
 
-## Restricted Samba helper (not yet installed)
+Do not proceed until storage mount/unmount has been tested successfully with the spare USB drive and the drive is mounted at its registered managed path.
 
-The Samba helper manages only a marked RBP-NAS block at the end of /etc/samba/smb.conf. It does not rewrite existing share sections. Before applying a change it:
+The Samba helper manages only a marked RBP-NAS block at the end of `/etc/samba/smb.conf`. It does not rewrite existing share sections. Before applying a change it:
 
 - Verifies the UUID belongs to one writable removable partition with a supported filesystem.
-- Confirms that the partition is mounted at /mnt/rbp-nas/<registered-name>.
+- Confirms that the partition is mounted at `/mnt/rbp-nas/<registered-name>`.
 - Uses a generated section identifier rather than user-provided text.
 - Adds a Samba pre-exec check that verifies the expected UUID is still mounted at the share path before a client connects; connections are refused if the check fails.
-- Builds a temporary candidate and validates it with testparm.
-- Creates /etc/samba/smb.conf.rbp-nas.bak before the first configuration replacement.
+- Builds a temporary candidate and validates it with `testparm`.
+- Creates `/etc/samba/smb.conf.rbp-nas.bak` before the first configuration replacement.
 - Atomically replaces the configuration and asks Samba to reload it; if reload fails, it restores the prior content.
 
 Install and review the helper manually on the Pi:
 
     sudo install -o root -g root -m 0755 backend/helpers/rbp-nas-samba /usr/local/libexec/rbp-nas-samba
 
-Add a separate sudoers drop-in using visudo:
+Add a separate sudoers drop-in using `visudo`:
 
     admin ALL=(root) NOPASSWD: /usr/local/libexec/rbp-nas-samba
 
@@ -86,8 +131,24 @@ Validate it:
 
     sudo visudo -cf /etc/sudoers.d/rbp-nas-samba
 
-The helper and its parent directory must be root-owned and not writable by the web-service account. The service account receives no general Samba or shell permissions. The helper uses testparm and smbcontrol; ensure Samba is installed and these commands are available.
+The helper and its parent directory must be root-owned and not writable by the web-service account. The helper uses `testparm` and `smbcontrol`; ensure Samba is installed and these commands are available.
 
-A share is enabled only for a registered mounted drive. Disable its share before unmounting. Existing [FamilyPhotos] and [ExternalDrive] shares are outside the managed block and must remain unchanged.
+A share is enabled only for a registered mounted drive. Disable its share before unmounting. Existing `[FamilyPhotos]` and `[ExternalDrive]` shares are outside the managed block and must remain unchanged.
 
 **Important:** The Samba helper is source code only. It has not been installed, authorized, or run on the Raspberry Pi. The current Samba configuration has not been changed.
+
+## Updating an existing installation
+
+After reviewing the changes on `main`:
+
+    cd /home/admin/apps/rbp-nas
+    git pull --ff-only
+    cd frontend
+    npm ci
+    npm run build
+    cd ../backend
+    .venv/bin/pip install -r requirements.txt
+    cd ..
+    sudo systemctl restart rbp-nas
+
+The environment file and registry are outside the repository and must not be overwritten during updates.

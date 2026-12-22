@@ -13,7 +13,7 @@ function formatBytes(bytes: number | null) {
 
 function statusLabel(status: Drive["status"]) {
   if (status === "mounted") return "Mounted";
-  if (status === "protected") return "Protected system volume";
+  if (status === "protected") return "Protected volume";
   return "Not mounted";
 }
 
@@ -76,7 +76,7 @@ export default function App() {
               </dl>
             </article>)}
           </div>}
-        <p className="mt-6 text-xs text-slate-400">Drive detection is read-only. No disk changes are made from this page.</p>
+        <p className="mt-6 text-xs text-slate-400">Drive detection is read-only. Protected volumes are excluded from future storage actions.</p>
       </section>
     </main>
   );

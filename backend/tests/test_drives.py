@@ -1,7 +1,11 @@
 import json
+import subprocess
 from unittest.mock import Mock, patch
+
 import pytest
+
 from app.services.drives import DriveDiscoveryError, discover_drives, parse_lsblk
+
 
 SAMPLE = {"blockdevices": [{
     "name": "sdb", "tran": "usb", "rm": True, "model": "Ultra", "serial": "device-1",
@@ -28,13 +32,36 @@ def test_boot_partition_is_protected():
     assert drive["mountpoints"] == ["/boot/firmware"]
 
 
+def test_existing_homelab_data_drive_is_protected():
+    payload = {"blockdevices": [{
+        "name": "sda", "children": [{
+            "name": "sda1", "path": "/dev/sda1", "type": "part",
+            "mountpoints": ["/mnt/homelab-drive"],
+        }],
+    }]}
+    drive = parse_lsblk(json.dumps(payload))[0]
+    assert drive["status"] == "protected"
+    assert drive["mountpoints"] == ["/mnt/homelab-drive"]
+
+
+def test_missing_optional_fields_are_safe():
+    assert parse_lsblk('{"blockdevices":[{"name":"sdb"}]}') == []
+
+
 def test_empty_inventory():
     assert parse_lsblk('{"blockdevices": []}') == []
 
 
-def test_invalid_json_is_rejected():
+@pytest.mark.parametrize("payload", [
+    "not-json",
+    "[]",
+    '{"blockdevices": null}',
+    '{"blockdevices": "invalid"}',
+    '{"blockdevices": [{"children": "invalid"}]}',
+])
+def test_invalid_lsblk_payload_is_rejected(payload):
     with pytest.raises(DriveDiscoveryError):
-        parse_lsblk("not-json")
+        parse_lsblk(payload)
 
 
 @patch("app.services.drives.subprocess.run")
@@ -48,7 +75,12 @@ def test_discovery_uses_read_only_lsblk(mock_run):
     assert "shell" not in kwargs
 
 
-@patch("app.services.drives.subprocess.run", side_effect=OSError("missing lsblk"))
-def test_discovery_wraps_os_errors(_mock_run):
-    with pytest.raises(DriveDiscoveryError):
-        discover_drives()
+@pytest.mark.parametrize("failure", [
+    OSError("missing lsblk"),
+    subprocess.CalledProcessError(1, ["lsblk"]),
+    subprocess.TimeoutExpired(["lsblk"], 5),
+])
+def test_discovery_wraps_command_errors(failure):
+    with patch("app.services.drives.subprocess.run", side_effect=failure):
+        with pytest.raises(DriveDiscoveryError):
+            discover_drives()

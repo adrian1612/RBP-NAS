@@ -21,6 +21,21 @@ describe("NAS dashboard", () => {
     expect(screen.getByText("Not mounted")).toBeInTheDocument();
   });
 
+  it("marks protected storage clearly", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ drives: [{
+        name: "sda1", path: "/dev/sda1", size_bytes: 1000000000000,
+        filesystem: "ntfs", label: "SG Jaspio Family", uuid: "existing-data-uuid",
+        mountpoints: ["/mnt/homelab-drive"], transport: "usb", removable: true,
+        read_only: false, model: "Seagate", serial: "existing", status: "protected",
+      }] }),
+    }));
+    render(<App />);
+    expect(await screen.findByText("SG Jaspio Family")).toBeInTheDocument();
+    expect(screen.getByText("Protected volume")).toBeInTheDocument();
+  });
+
   it("shows empty state when no partitions are found", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => ({ drives: [] }) }));
     render(<App />);

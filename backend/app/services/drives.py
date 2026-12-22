@@ -8,21 +8,47 @@ class DriveDiscoveryError(RuntimeError):
 
 LSBLK_COLUMNS = "NAME,PATH,SIZE,TYPE,FSTYPE,LABEL,UUID,MOUNTPOINTS,TRAN,RM,RO,MODEL,SERIAL"
 
+# These locations contain the operating system or data already managed by the NAS.
+# They must never be offered as candidates for future mount/unmount actions.
+PROTECTED_MOUNTPOINTS = ("/", "/boot", "/efi", "/mnt/homelab-drive")
+
+
+def _is_protected_mountpoint(mountpoint):
+    """Match a protected path and any directory mounted beneath it."""
+    for protected in PROTECTED_MOUNTPOINTS:
+        if mountpoint == protected or mountpoint.startswith(protected.rstrip("/") + "/"):
+            return True
+    return False
+
 
 def parse_lsblk(payload):
     """Convert lsblk JSON into a UI-safe list of partitions; never changes disk state."""
     try:
-        devices = json.loads(payload).get("blockdevices", [])
-    except (TypeError, ValueError, AttributeError) as exc:
+        data = json.loads(payload)
+    except (TypeError, ValueError) as exc:
         raise DriveDiscoveryError("Invalid lsblk response") from exc
 
+    if not isinstance(data, dict) or not isinstance(data.get("blockdevices", []), list):
+        raise DriveDiscoveryError("Invalid lsblk response")
+
     partitions = []
-    for disk in devices:
-        for part in disk.get("children") or []:
+    for disk in data.get("blockdevices", []):
+        if not isinstance(disk, dict):
+            raise DriveDiscoveryError("Invalid lsblk response")
+        children = disk.get("children") or []
+        if not isinstance(children, list):
+            raise DriveDiscoveryError("Invalid lsblk response")
+
+        for part in children:
+            if not isinstance(part, dict):
+                raise DriveDiscoveryError("Invalid lsblk response")
             if part.get("type") != "part":
                 continue
-            mountpoints = [point for point in (part.get("mountpoints") or []) if point]
-            protected = any(point == "/" or point.startswith(("/boot", "/efi")) for point in mountpoints)
+            raw_mountpoints = part.get("mountpoints") or []
+            if not isinstance(raw_mountpoints, list):
+                raise DriveDiscoveryError("Invalid lsblk response")
+            mountpoints = [point for point in raw_mountpoints if isinstance(point, str) and point]
+            protected = any(_is_protected_mountpoint(point) for point in mountpoints)
             partitions.append({
                 "name": part.get("name"), "path": part.get("path"),
                 "size_bytes": part.get("size"), "filesystem": part.get("fstype"),

@@ -19,7 +19,7 @@ Raspberry Pi Imager remains responsible for preparing the operating system and f
 - Initial target: Raspberry Pi OS Lite, 64-bit, Debian 13 (Trixie), on explicitly tested Raspberry Pi models.
 - Debian 12 (Bookworm), 32-bit images, and other Debian derivatives are not supported until separately tested and listed in the compatibility matrix.
 - Raspberry Pi 3 Model B is a resource-constrained development target. Installation must be lightweight; indexing and other high-memory work must remain optional and clearly disclosed.
-- The installer must check OS identity/version, architecture, systemd, available disk space, memory, network access, required package manager, and conflicting ports before changing the host.
+- The installer must check OS identity/version, architecture, systemd, available disk space, memory, network access, required package manager, conflicting ports, active integration services, and existing data mounts before changing the host. The current read-only implementation is `python3 installer/preflight.py` (or add `--json` for machine-readable output). It performs no installation or configuration writes.
 - A preflight warning is not an automatic permission to continue. Unsupported combinations must fail closed.
 
 ## 3. Required installer properties
@@ -56,8 +56,8 @@ A service already installed on the host is an adoption candidate, not permission
 
 ## 6. Implementation sequence
 
-1. Generalize the configurable account identity (default `admin`), paths, storage ownership, Samba access model, and helper authorization. Add regression tests for a renamed account and non-1000 UID/GID.
-2. Implement a read-only preflight tool and test it in CI.
+1. Complete installer-side account selection and path portability: validate an existing non-root account, resolve its primary group, render `deploy/rbp-nas.service.in`, and prepare the root-owned identity configuration. Add regression tests for renamed accounts, non-1000 UID/GID, missing accounts, root rejection, and unsafe paths.
+2. Implemented foundation: read-only preflight is available as `python3 installer/preflight.py` (`--json` emits a structured report). It checks OS/version, architecture, systemd, memory, free space, network, apt, dashboard port, active integration services, and existing block-device mounts. Existing services and mounts are surfaced as adoption/review warnings, never modified.
 3. Implement the idempotent core installer and uninstall/recovery safeguards.
 4. Implement first-run state and browser setup wizard.
 5. Add one integration adapter at a time, with documentation-derived contracts and tests.
@@ -82,3 +82,18 @@ These references describe upstream behavior. RBP-NAS must still test the exact p
 The privileged storage and Samba helpers now read the optional root-owned `/etc/rbp-nas/identity.json` file. It contains exactly one field, `username`; the helpers resolve the account through the operating system account database and derive its real primary UID/GID. The file must be owned by root and must not be group- or world-writable. If it is absent, the existing manual deployment remains compatible with the `admin` default. A selected account that is missing or invalid fails closed.
 
 NTFS, exFAT, and FAT mount ownership uses the resolved UID/GID. Managed Samba shares use the same selected username. `deploy/rbp-nas.service.in` is the parameterized systemd template for the installer; the current `deploy/rbp-nas.service` remains the manual deployment unit until the installer renders and installs the template. The installer must validate the selected account and its primary group, render `User=`, `Group=`, and application paths, and create the trusted identity file. It must not accept numeric IDs from API requests or silently create/substitute accounts.
+
+
+## 8. Read-only preflight implementation
+
+Run from a checkout with Python 3:
+
+    python3 installer/preflight.py
+
+For automation, use:
+
+    python3 installer/preflight.py --json
+
+The preflight does not invoke sudo and does not write files, install packages, stop services, mount drives, or edit configuration. It checks Raspberry Pi OS on Debian 13 (Trixie), 64-bit ARM, systemd, apt, total memory, root-filesystem free space, DNS/outbound HTTPS to the Debian package host, TCP port 5000, active Samba/Syncthing/Tailscale/PiGallery2 units, and mounted block devices. Existing services and data mounts are warnings and adoption candidates, not permission to change them. Unsupported OS/architecture, missing systemd/apt, inadequate resources, unavailable required network access, or an unrelated process occupying port 5000 block installation.
+
+The initial resource gates are deliberately provisional: 512 MiB total RAM and 1 GiB free root-filesystem space. These are conservative preflight thresholds, not a published hardware compatibility guarantee; the release matrix must be validated on clean images before general support is claimed. Raspberry Pi model detection is informational until the supported model matrix is tested.

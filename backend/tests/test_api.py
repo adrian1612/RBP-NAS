@@ -344,6 +344,8 @@ def test_samba_helper_adds_and_removes_only_its_managed_block(tmp_path, monkeypa
     assert module.BEGIN in added and module.END in added
     assert f"[{module.share_section('a1b2-c3d4')}]" in added
     assert str(target) in added
+    assert "preexec close = yes" in added
+    assert "findmnt --noheadings --source /dev/disk/by-uuid/a1b2-c3d4" in added
 
     module.main(["remove", "a1b2-c3d4", "Spare USB"])
     removed = config.read_text(encoding="utf-8")

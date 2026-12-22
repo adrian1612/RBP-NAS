@@ -153,7 +153,7 @@ The generated drop-in must be written transactionally with root ownership and re
 
 The coordinator requires the exact owner phrase `INSTALL RBP-NAS` before extracting the verified archive and writing candidate files into a new staging directory. This is staging consent only—not consent to install or activate services. Staging is isolated from live host paths and reports `host_modified: false`.
 
-**Deliberate boundary:** the coordinator can now optionally hand verified staging to the separately confirmed static payload installer described in section 16. It still does not install packages or create a virtual environment, install/validate/activate the systemd unit or sudoers policy, reload systemd, enable/start the service, or perform post-install health checks. Candidate validators currently enforce final configuration-directory ownership/path requirements and must be integrated only after a reviewed transaction installs their candidates. Do not interpret successful staging or static payload installation as a runnable NAS. All service activation remains disabled.
+**Deliberate boundary:** the coordinator can now optionally hand verified staging to the separately confirmed static payload installer described in section 16. It now also supports a separate unprivileged Python runtime phase and transactionally installs a systemd unit plus a private, inactive sudoers candidate after read-only validation. It still does not install OS packages, configure an administrator password, activate sudoers, reload systemd, enable/start the service, or perform post-install health checks. Do not interpret successful staging, payload, runtime, or candidate validation as a runnable NAS.
 
 Usage (from a source checkout with a built frontend archive):
 
@@ -182,3 +182,32 @@ Example (the static payload step is intentionally separate from staging):
       --install-core-confirm 'INSTALL RBP-NAS CORE FILES'
 
 This step is **not a runnable NAS installation**. It does not install Python runtime dependencies or create a virtual environment; it does not write the systemd unit or sudoers policy; it does not run systemd/visudo validation; it does not reload systemd, grant helper permissions, enable/start services, or run post-install health checks. The application directory and helper/config files are installed transactionally, but the dashboard remains inactive. Existing destination collisions stop the operation before the transaction begins. The current implementation also does not claim race-free protection against a hostile process concurrently changing filesystem paths; installation must run in a controlled root environment with serialized installer execution.
+
+
+## 17. Python runtime provisioning
+
+`installer/runtime.py` creates the backend virtual environment without running pip as root:
+
+- Uses fixed `/usr/sbin/runuser` and `/usr/bin/python3` paths and argument arrays; all commands have a bounded 15-minute timeout.
+- Validates the requirements file as bounded UTF-8 package specifiers only. Requirements options, nested includes, and direct URLs are rejected.
+- Creates a private temporary virtual environment under the installed backend directory, transfers ownership of only that newly-created staging directory to the selected existing service account, and runs venv/pip as that account.
+- Installs the repository's backend requirements, runs `pip check`, verifies the interpreter version, and atomically renames the completed environment to `backend/.venv`.
+- Refuses to overwrite an existing virtual environment, environment file, runtime manifest, or persistent state directory.
+- Generates a persistent random Flask secret in `/etc/rbp-nas/rbp-nas.env`, sets the registration registry to `/var/lib/rbp-nas/registrations.json`, and creates that state directory owned by the selected service account. The environment file is root-owned, group-readable by the selected primary group, and mode 0640; the runtime manifest is mode 0600.
+- Keeps the administrator password unset. The current application therefore remains login-disabled until a separate first-run credential setup is implemented.
+
+The runtime phase installs Python packages from the configured package index but does not install Debian packages such as `python3-venv`, `sudo`, Samba, or filesystem drivers. The host must already provide `python3-venv`, `runuser`, Python 3, and network access to the configured Python package index. Package versions are constrained by the current requirements ranges, not fully lockfile-pinned. A failed pip or manifest operation cleans only the temporary runtime created by that invocation; a process crash can leave a clearly named staging directory for manual review.
+
+## 18. Final configuration candidates (validated, inactive)
+
+`installer/configuration.py` transactionally installs and validates the rendered service unit and restricted sudoers policy:
+
+- Requires the separate exact confirmation phrase `INSTALL RBP-NAS CONFIGURATION`.
+- Refuses existing `/etc/systemd/system/rbp-nas.service` or existing candidate policy paths rather than overwriting them.
+- Writes the rendered service unit to `/etc/systemd/system/rbp-nas.service` (0644) and validates it with the fixed `systemd-analyze verify` command after the application and virtual environment exist.
+- Writes the sudoers policy to the private candidate directory `/var/lib/rbp-nas-installer-candidates/sudoers/rbp-nas` (0440), outside `/etc/sudoers.d`, and validates it with fixed `visudo -cf`.
+- Uses one durable transaction for both candidate files and the private candidate directories. If either validator fails, the unit, policy candidate, and newly-created empty candidate directories are rolled back.
+- Does not place the policy in the live sudoers include directory. This is deliberate: a file placed in `/etc/sudoers.d` may become effective immediately, without a separate activation command.
+- Does not run `systemctl daemon-reload`, copy the sudoers candidate into `/etc/sudoers.d`, run `systemctl enable`, or start/restart the service.
+
+A validated unit and a validated private sudoers candidate are still inactive. A later, separately confirmed activation milestone must atomically publish the policy, reload systemd, verify sudo authorization and service health, and roll back on failure. No live Pi installation has been performed or authorized by these implementation tests.

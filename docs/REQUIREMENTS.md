@@ -1,6 +1,6 @@
 # RBP-NAS — Product Requirements
 
-**Status:** Security baseline and metadata-only registration  
+**Status:** Production web runtime, security baseline, and metadata-only registration  
 **Target:** Raspberry Pi 3 Model B, Debian-based Raspberry Pi OS  
 **Goal:** A simple browser interface for managing USB storage without routine SSH access.
 
@@ -13,7 +13,7 @@
 ## 2. Technology
 | Layer | Technology |
 |---|---|
-| Backend | Python 3, Flask |
+| Backend | Python 3, Flask, Waitress |
 | Frontend | React, TypeScript, Vite |
 | CSS | Tailwind CSS |
 | Icons | Font Awesome Free |
@@ -36,7 +36,7 @@
 - Configure a persistent random Flask secret key outside the repository.
 - Intended for a trusted LAN only; no public-internet exposure.
 
-### Drive registration — metadata only
+### Production runtime\n- Serve the compiled React frontend and API from one origin.\n- Use Waitress, not Flask's development server.\n- Default to loopback binding; allow explicit trusted-LAN binding through configuration.\n- Store the persistent session secret and registration registry outside the repository.\n- Run as an unprivileged service account.\n\n### Drive registration — metadata only
 - Allow registration only for connected, removable, unmounted partitions with a recognized filesystem and UUID.
 - Assign a unique friendly name (1–32 safe characters) and store against filesystem UUID, never /dev/sdX.
 - Persist metadata in the app registry using an atomic file replacement.

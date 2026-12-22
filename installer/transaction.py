@@ -223,13 +223,35 @@ def _validate_recovery(directory, backup_root, allowed_roots, record):
             raise TransactionError("Transaction action schema is invalid.")
         kind = action.get("kind")
         if kind == "file":
-            if set(action) != {"kind", "target", "backup", "created", "uid", "gid", "mode", "sha256"}:
+            expected_keys = {"kind", "target", "backup", "created", "uid", "gid", "mode", "sha256"}
+            if record["schema"] == SCHEMA_VERSION:
+                expected_keys.add("new_sha256")
+            if set(action) != expected_keys:
                 raise TransactionError("File transaction action schema is invalid.")
             if not isinstance(action["target"], str):
-                raise TransactionError("File transaction target must be a string.")
+                raise TransactionError("Transaction target must be a string.")
             target = _validate_target(action["target"], allowed_roots)
             if not isinstance(action["created"], bool):
                 raise TransactionError("File transaction action type is invalid.")
+            if record["schema"] == SCHEMA_VERSION:
+                if not isinstance(action["new_sha256"], str) or not re.fullmatch(r"[0-9a-f]{64}", action["new_sha256"]):
+                    raise TransactionError("New file checksum metadata is invalid.")
+                try:
+                    current_info = target.lstat()
+                except FileNotFoundError:
+                    current_info = None
+                if current_info is None:
+                    if not action["created"]:
+                        raise TransactionError("An existing transaction target disappeared; refusing to recreate it.")
+                else:
+                    if not stat.S_ISREG(current_info.st_mode) or stat.S_ISLNK(current_info.st_mode):
+                        raise TransactionError("Transaction target was replaced by a non-regular file.")
+                    current_digest = _digest(target)
+                    allowed_digests = {action["new_sha256"]}
+                    if not action["created"]:
+                        allowed_digests.add(action["sha256"])
+                    if current_digest not in allowed_digests:
+                        raise TransactionError("Transaction target changed after interruption; refusing to overwrite user changes.")
             if action["created"]:
                 if any(action[key] is not None for key in ("backup", "uid", "gid", "mode", "sha256")):
                     raise TransactionError("Created-file action contains unexpected backup metadata.")
@@ -427,6 +449,7 @@ class FileTransaction:
             "gid": info.st_gid if existing else None,
             "mode": stat.S_IMODE(info.st_mode) if existing else None,
             "sha256": _digest(backup) if existing else None,
+            "new_sha256": hashlib.sha256(content).hexdigest(),
         }
         self._actions.append(action)
         # Write-ahead intent: recovery can safely restore even if power fails next.

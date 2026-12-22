@@ -330,3 +330,35 @@ def test_directory_creation_rejects_symlink_and_file_targets(tmp_path):
             tx.create_directory(root / "link" / "child")
         with pytest.raises(transaction_module.TransactionError, match="not a directory"):
             tx.create_directory(root / "file")
+
+
+def test_backup_root_rejects_symlinked_parent_before_creation(tmp_path):
+    real_parent = tmp_path / "real-parent"
+    real_parent.mkdir(mode=0o700)
+    linked_parent = tmp_path / "linked-parent"
+    linked_parent.symlink_to(real_parent, target_is_directory=True)
+    backup_root = linked_parent / "backups"
+    with pytest.raises(transaction_module.TransactionError, match="symbolic link"):
+        transaction_module.FileTransaction(backup_root, allowed_roots=(tmp_path,)).__enter__()
+    assert not (real_parent / "backups").exists()
+
+
+def test_recovery_rejects_boolean_or_invalid_original_owner_metadata(tmp_path):
+    root = tmp_path / "opt" / "rbp-nas"
+    root.mkdir(parents=True)
+    target = root / "config"
+    target.write_text("before")
+    tx = transaction(tmp_path, root)
+    tx.__enter__()
+    tx.replace_file(target, b"after")
+    import json
+    journal = tx.backup_dir / "transaction.json"
+    record = json.loads(journal.read_text())
+    record["actions"][0]["uid"] = True
+    journal.write_text(json.dumps(record))
+    journal.chmod(0o600)
+    with pytest.raises(transaction_module.TransactionError, match="metadata"):
+        transaction_module.recover_transaction(
+            tx.backup_dir, backup_root=tx.backup_root, allowed_roots=(root,)
+        )
+    assert target.read_text() == "after"

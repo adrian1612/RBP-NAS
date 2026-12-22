@@ -100,3 +100,14 @@ def test_preflight_blocks_missing_core_os_packages(tmp_path):
     assert item["status"] == "fail"
     assert "python3-venv" in item["detail"]
     assert report["can_install"] is False
+
+
+def test_failed_apt_install_is_reported_and_never_claims_success(monkeypatch):
+    monkeypatch.setattr(packages.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(packages.os.path, "isfile", lambda path: True)
+    def runner(command, **kwargs):
+        if command[0] == packages.DPKG_QUERY:
+            return SimpleNamespace(returncode=1, stdout="")
+        return SimpleNamespace(returncode=100, stdout="", stderr="package installation failed")
+    with pytest.raises(packages.PackageInstallError):
+        packages.install_prerequisites(confirmation=packages.CONFIRMATION, runner=runner)

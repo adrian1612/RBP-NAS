@@ -27,7 +27,7 @@ Before implementing the full service integrations, make the existing core instal
 
 Required sequence:
 
-1. Remove assumptions that the Linux account is named `admin`, that its UID/GID are 1000, or that the checkout lives under `/home/admin/apps`. Define the application identity separately from human Samba access identities.
+1. Complete identity portability: validate an existing selected account, render `deploy/rbp-nas.service.in`, install the root-owned identity file, and remove remaining checkout-path assumptions from the install workflow. The storage and Samba helpers now resolve the selected account; the current manual unit remains tied to the development deployment until the installer renders the template.
 2. Add a read-only preflight command with tests for OS/version, architecture, systemd, memory, free space, network, package manager, and conflicting services/ports.
 3. Add an idempotent core installer with backups, ownership tracking, secret-safe configuration, fixed helper installation, systemd setup, and post-install verification.
 4. Add first-run state and a browser setup wizard.

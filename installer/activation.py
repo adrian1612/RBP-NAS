@@ -137,6 +137,8 @@ def _sudo_checks(username):
         ("/usr/local/libexec/rbp-nas-storage", "inventory"),
         ("/usr/local/libexec/rbp-nas-storage", "mount", "0000000000000000", "ntfs", "activation-check"),
         ("/usr/local/libexec/rbp-nas-storage", "unmount", "0000000000000000", "ntfs", "activation-check"),
+        ("/usr/local/libexec/rbp-nas-storage", "role-mount", "activation-check", "0000000000000000", "ntfs", ""),
+        ("/usr/local/libexec/rbp-nas-storage", "role-unmount", "activation-check", "0000000000000000", "ntfs", ""),
         ("/usr/local/libexec/rbp-nas-samba", "add", "0000000000000000", "activation-check"),
         ("/usr/local/libexec/rbp-nas-samba", "remove", "0000000000000000", "activation-check"),
         ("/usr/local/libexec/rbp-nas-samba", "status", "0000000000000000", "activation-check"),

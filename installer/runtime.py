@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import shutil
 import stat
 import subprocess
@@ -98,8 +99,10 @@ def provision_runtime(service_identity, *, app_dir="/opt/rbp-nas",
             raise RuntimeProvisionError(f"Runtime path is not a real directory: {path}")
         if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) & 0o022:
             raise RuntimeProvisionError(f"Runtime directory ownership or permissions are unsafe: {path}")
-    if final.exists() or final.is_symlink() or manifest_path.exists() or manifest_path.is_symlink():
-        raise RuntimeProvisionError("A runtime or runtime manifest already exists; refusing to overwrite it.")
+    environment_path = config / "rbp-nas.env"
+    if (final.exists() or final.is_symlink() or manifest_path.exists() or manifest_path.is_symlink()
+            or environment_path.exists() or environment_path.is_symlink()):
+        raise RuntimeProvisionError("A runtime, environment file, or runtime manifest already exists; refusing to overwrite it.")
 
     requirements_path = backend / "requirements.txt"
     requirements_bytes, package_lines = _requirements(requirements_path)
@@ -149,9 +152,7 @@ def provision_runtime(service_identity, *, app_dir="/opt/rbp-nas",
             "requirements": package_lines,
         }
         encoded = (json.dumps(runtime_manifest, indent=2, sort_keys=True) + "\n").encode()
-        with FileTransaction(backup_root, allowed_roots=(config,)) as transaction:
-            transaction.replace_file(manifest_path, encoded, mode=0o600)
-            backup = transaction.commit()
+        environment_content = (\n            f"NAS_SECRET_KEY={secrets.token_hex(32)}\\n"\n            "NAS_COOKIE_SECURE=false\\n"\n        ).encode("ascii")\n        with FileTransaction(backup_root, allowed_roots=(config,)) as transaction:\n            transaction.replace_file(\n                environment_path, environment_content, mode=0o640,\n                uid=os.geteuid(), gid=service_identity.gid,\n            )\n            transaction.replace_file(manifest_path, encoded, mode=0o600)\n            backup = transaction.commit()
     except Exception as exc:
         # Remove only the private staging directory created by this invocation.
         if staging.exists() and staging.parent == backend and staging.name.startswith(".venv.staging-"):
@@ -173,6 +174,7 @@ def provision_runtime(service_identity, *, app_dir="/opt/rbp-nas",
         "service_user": service_identity.username,
         "requirements": package_lines,
         "manifest": str(manifest_path),
+        "environment_file": str(environment_path),
         "backup": backup,
         "os_packages_installed": False,
         "service_activation": "not performed",

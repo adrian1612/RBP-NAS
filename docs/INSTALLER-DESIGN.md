@@ -43,7 +43,7 @@ The current implementation is not yet generic enough to install safely on an arb
 - `backend/app/services/drives.py` and the API default to fixed helper paths under `/usr/local/libexec`; the discovery helper is invoked through sudo.
 - `docs/DEPLOYMENT.md` describes a manual installation tied to the existing `admin` account.
 
-Before a public installer is considered safe, define and implement a consistent account and permission model. It must distinguish the unprivileged RBP-NAS application identity from the human/Samba identities allowed to access shares. Do not solve portability by assuming every new Pi has a user named `admin` or that UID/GID 1000 is always the intended storage owner.
+Before a public installer is considered safe, define and implement a consistent account and permission model. The default account name is `admin`, but the installer must let the owner replace it. Detect the selected account's real UID and primary GID; never assume they are 1000. Use the selected account consistently for the RBP-NAS systemd service and default Samba share access. Keep the web process unprivileged and grant it only the fixed helper operations it needs. Do not silently create a second service account or assume that the initial Imager account is always named `admin`. If the selected account does not exist, the installer must explain the prerequisite and stop safely rather than creating or modifying accounts without explicit owner approval.
 
 ## 5. Integration policy
 
@@ -56,7 +56,7 @@ A service already installed on the host is an adoption candidate, not permission
 
 ## 6. Implementation sequence
 
-1. Generalize the service identity, paths, storage ownership, Samba access model, and helper authorization. Add regression tests for non-`admin` users and non-1000 UID/GID.
+1. Generalize the configurable account identity (default `admin`), paths, storage ownership, Samba access model, and helper authorization. Add regression tests for a renamed account and non-1000 UID/GID.
 2. Implement a read-only preflight tool and test it in CI.
 3. Implement the idempotent core installer and uninstall/recovery safeguards.
 4. Implement first-run state and browser setup wizard.

@@ -49,7 +49,7 @@ export default function App() {
       const r = await rr.json() as {registrations: Registration[]};
       setDrives(d.drives); setRegistrations(r.registrations);
     } catch {
-      setError("Can't refresh NAS storage information. Check that the backend is running.");
+      setError("Can't load NAS storage information. Check that the backend is running.");
     } finally {
       if (showLoading) setLoading(false);
       inventoryInFlight.current = false;

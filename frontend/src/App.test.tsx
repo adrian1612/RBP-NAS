@@ -57,3 +57,24 @@ describe("NAS dashboard",()=>{
   expect(post?.[1]?.headers["X-CSRF-Token"]).toBe("csrf-token");
   expect(JSON.parse(post?.[1]?.body as string)).toEqual({uuid:"uuid-1"});
  });
+
+
+it("enables a network share for a mounted registered drive", async () => {
+  const mounted={...usb,mountpoints:["/mnt/rbp-nas/Spare USB"],status:"mounted"};
+  const f=vi.fn()
+    .mockResolvedValueOnce(authenticatedSession)
+    .mockResolvedValueOnce({ok:true,json:async()=>({drives:[mounted]})})
+    .mockResolvedValueOnce({ok:true,json:async()=>({registrations:[{uuid:"uuid-1",name:"Spare USB",share_enabled:false,share_name:"RBP-NAS-ABC123"}]})})
+    .mockResolvedValueOnce({ok:true,json:async()=>({message:"Network share enabled."})})
+    .mockResolvedValueOnce({ok:true,json:async()=>({drives:[mounted]})})
+    .mockResolvedValueOnce({ok:true,json:async()=>({registrations:[{uuid:"uuid-1",name:"Spare USB",share_enabled:true,share_name:"RBP-NAS-ABC123"}]})});
+  vi.stubGlobal("fetch",f);
+  vi.stubGlobal("confirm",vi.fn(()=>true));
+  render(<App/>);
+  fireEvent.click(await screen.findByRole("button",{name:/enable network share/i}));
+  expect(await screen.findByRole("button",{name:/disable network share/i})).toBeInTheDocument();
+  expect(await screen.findByText(/Share active: RBP-NAS-ABC123/)).toBeInTheDocument();
+  const post=f.mock.calls.find(([url,opts])=>url==="/api/shares/enable"&&opts?.method==="POST");
+  expect(post?.[1]?.headers["X-CSRF-Token"]).toBe("csrf-token");
+  expect(JSON.parse(post?.[1]?.body as string)).toEqual({uuid:"uuid-1"});
+});

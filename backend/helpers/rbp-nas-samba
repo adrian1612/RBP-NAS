@@ -5,6 +5,7 @@ Install root-owned as /usr/local/libexec/rbp-nas-samba. The web process may
 invoke only this fixed helper through a narrow sudoers rule.
 """
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -30,6 +31,11 @@ def run(command, timeout=20):
     return subprocess.run(command, check=True, capture_output=True, text=True, timeout=timeout)
 
 
+def host_run(command, timeout=20):
+    """Run mount-sensitive checks in the host mount namespace."""
+    return run(["nsenter", "--mount=/proc/1/ns/mnt", "--", *command], timeout=timeout)
+
+
 def share_section(uuid):
     suffix = hashlib.sha256(uuid.lower().encode("ascii")).hexdigest()[:12].upper()
     return f"RBP-NAS-{suffix}"
@@ -47,8 +53,7 @@ def target_for(name):
 
 
 def verify_mounted(uuid, target):
-    inventory = run(["lsblk", "--json", "--output", "PATH,TYPE,FSTYPE,UUID,RM,RO"])
-    import json
+    inventory = host_run(["lsblk", "--json", "--tree", "--output", "PATH,TYPE,FSTYPE,UUID,RM,RO"])
     devices = json.loads(inventory.stdout).get("blockdevices", [])
     matches = []
     for disk in devices:
@@ -60,9 +65,9 @@ def verify_mounted(uuid, target):
     disk, part = matches[0]
     if not disk.get("rm") or part.get("ro") or part.get("fstype") not in {"ntfs", "exfat", "vfat", "ext4"}:
         raise Refusal("Only writable removable drives with supported filesystems can be shared.")
-    resolved = run(["readlink", "-f", f"/dev/disk/by-uuid/{uuid}"]).stdout.strip()
-    source = run(["findmnt", "--noheadings", "--output", "SOURCE", "--target", str(target)]).stdout.strip()
-    mounted_target = run(["findmnt", "--noheadings", "--output", "TARGET", "--target", str(target)]).stdout.strip()
+    resolved = host_run(["readlink", "-f", f"/dev/disk/by-uuid/{uuid}"]).stdout.strip()
+    source = host_run(["findmnt", "--noheadings", "--output", "SOURCE", "--target", str(target)]).stdout.strip()
+    mounted_target = host_run(["findmnt", "--noheadings", "--output", "TARGET", "--target", str(target)]).stdout.strip()
     if not resolved or not source or os.path.realpath(source) != resolved or mounted_target != str(target):
         raise Refusal("Drive is not mounted at its registered RBP-NAS path.")
 
@@ -89,7 +94,6 @@ def extract_block(content):
 
 def render_share(uuid, name, target):
     section = share_section(uuid)
-    # The friendly name is validated and is never used as a section identifier.
     return (
         f"[{section}]\n"
         f"   comment = RBP-NAS managed drive: {name}\n"
@@ -104,7 +108,7 @@ def render_share(uuid, name, target):
     )
 
 
-def write_candidate(content, original_stat):
+def write_candidate(content, original_stat, content_before_change):
     fd, temp_name = tempfile.mkstemp(prefix=".smb.conf.rbp-nas-", dir=str(CONFIG.parent), text=True)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
@@ -160,6 +164,7 @@ def main(argv):
     if operation == "add":
         if not MOUNT_ROOT.is_dir() or not target.is_dir():
             raise Refusal("Managed mount directory is unavailable.")
+        verify_mounted(uuid, target)
     content = read_config()
     base, managed = extract_block(content)
     section = share_section(uuid)
@@ -168,11 +173,9 @@ def main(argv):
         print("enabled" if present else "disabled")
         return
     if operation == "add":
-        verify_mounted(uuid, target)
         if present:
             print("enabled")
             return
-        # Refuse a section collision anywhere outside our managed block.
         if f"[{section}]" in base:
             raise Refusal("A Samba share with this generated name already exists.")
         new_managed = managed.rstrip()
@@ -195,9 +198,7 @@ def main(argv):
         if new_managed:
             updated += "\n\n" + BEGIN + "\n" + new_managed + "\n" + END
         updated += "\n"
-    global content_before_change
-    content_before_change = content
-    write_candidate(updated, CONFIG.stat())
+    write_candidate(updated, CONFIG.stat(), content)
     print("enabled" if operation == "add" else "disabled")
 
 

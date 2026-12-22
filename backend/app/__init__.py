@@ -4,7 +4,9 @@ import secrets
 from datetime import timedelta
 from functools import wraps
 
-from flask import Flask, jsonify, request, session
+from flask import Flask, abort, jsonify, request, send_from_directory, session
+from pathlib import Path
+from werkzeug.utils import safe_join
 from .services.drives import DriveDiscoveryError, discover_drives
 from .services.registry import (
     DriveRegistry,
@@ -15,9 +17,11 @@ from .services.registry import (
 
 
 def create_app(drive_provider=None, registry_path=None, config=None):
-    app = Flask(__name__)
+    app = Flask(__name__, static_folder=None)
+    repository_root = Path(__file__).resolve().parents[2]
     app.config.update(
         SECRET_KEY=os.environ.get("NAS_SECRET_KEY") or secrets.token_hex(32),
+        NAS_FRONTEND_DIST=os.environ.get("NAS_FRONTEND_DIST", str(repository_root / "frontend" / "dist")),
         NAS_ADMIN_PASSWORD=os.environ.get("NAS_ADMIN_PASSWORD"),
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Strict",
@@ -29,7 +33,8 @@ def create_app(drive_provider=None, registry_path=None, config=None):
         app.config.update(config)
 
     provider = drive_provider or discover_drives
-    registry = DriveRegistry(registry_path or os.path.join(app.instance_path, "registrations.json"))
+    configured_registry_path = registry_path or os.environ.get("NAS_REGISTRY_PATH")
+    registry = DriveRegistry(configured_registry_path or os.path.join(app.instance_path, "registrations.json"))
 
     def csrf_token():
         token = session.get("csrf_token")
@@ -143,5 +148,28 @@ def create_app(drive_provider=None, registry_path=None, config=None):
         except RegistryError:
             app.logger.exception("Drive registration failed")
             return jsonify({"error": "Unable to save this registration."}), 503
+
+    @app.get("/")
+    def frontend_index():
+        root = app.config["NAS_FRONTEND_DIST"]
+        index_path = safe_join(root, "index.html")
+        if not index_path or not os.path.isfile(index_path):
+            return jsonify({"error": "Frontend build is missing. Build the frontend before starting RBP-NAS."}), 503
+        return send_from_directory(root, "index.html")
+
+    @app.get("/<path:filename>")
+    def frontend_files(filename):
+        if filename == "api" or filename.startswith("api/"):
+            abort(404)
+        root = app.config["NAS_FRONTEND_DIST"]
+        candidate = safe_join(root, filename)
+        if candidate and os.path.isfile(candidate):
+            return send_from_directory(root, filename)
+        if "." in Path(filename).name:
+            abort(404)
+        index_path = safe_join(root, "index.html")
+        if not index_path or not os.path.isfile(index_path):
+            abort(404)
+        return send_from_directory(root, "index.html")
 
     return app

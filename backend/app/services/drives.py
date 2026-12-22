@@ -63,9 +63,9 @@ def parse_lsblk(payload):
 
 def discover_drives():
     """Read partition inventory with lsblk. No mount or configuration writes."""
-    command = ["lsblk", "--json", "--bytes", "--output", LSBLK_COLUMNS]
+    command = ["sudo", "-n", "/usr/local/libexec/rbp-nas-storage", "inventory"]
     try:
-        result = subprocess.run(command, check=True, capture_output=True, text=True, timeout=5)
+        result = subprocess.run(command, check=True, capture_output=True, text=True, timeout=10)
     except (subprocess.SubprocessError, OSError) as exc:
         raise DriveDiscoveryError("Unable to read block-device inventory") from exc
     return parse_lsblk(result.stdout)

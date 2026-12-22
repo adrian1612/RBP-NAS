@@ -3,7 +3,7 @@
 Lightweight browser-based USB storage manager for Raspberry Pi.
 
 ## Stack
-- Backend: Python 3 + Flask
+- Backend: Python 3 + Flask + Waitress
 - Frontend: React + TypeScript + Vite + Tailwind CSS
 - Icons: Font Awesome Free
 - Tests: pytest; Vitest + React Testing Library
@@ -18,7 +18,7 @@ source .venv/bin/activate
 pip install -r requirements-dev.txt
 export NAS_ADMIN_PASSWORD='choose-a-long-unique-password'
 export NAS_SECRET_KEY="$(python -c 'import secrets; print(secrets.token_hex(32))')"
-flask --app run run --host 127.0.0.1 --port 5000
+python run.py
 ```
 
 Frontend (in another terminal):
@@ -43,4 +43,4 @@ cd backend && pytest -q
 cd frontend && npm test -- --run && npm run build
 ```
 
-See [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md). The app currently discovers drives and stores registration metadata only. It does not mount, format, partition, edit fstab, or change Samba.
+See [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) and [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). The app currently discovers drives and stores registration metadata only. It does not mount, format, partition, edit fstab, or change Samba.

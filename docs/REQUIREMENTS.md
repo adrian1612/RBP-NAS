@@ -23,6 +23,10 @@
 
 ## 3. Features
 ### Dashboard / discovery
+- Show authenticated server health and read-only Raspberry Pi metrics: CPU utilization, CPU temperature, memory use, root filesystem use, uptime, and load average.
+- Refresh server metrics automatically every 10 seconds; unavailable sensors must display as unavailable rather than fabricated values.
+- Display a degraded health state and warnings for high CPU temperature (75°C warning, 80°C critical), memory use (90%), or root filesystem use (90%).
+- Collect metrics from procfs, sysfs, and read-only filesystem statistics; do not require root, shell commands, extra services, or third-party monitoring agents.
 - List connected disk partitions and show model, label, capacity, filesystem, UUID, device path, and mount point.
 - Clearly distinguish mounted, unmounted, protected, and unknown states.
 - Manual refresh plus loading, empty, and error states.
@@ -98,7 +102,8 @@ Formatting, partitioning, filesystem repair, RAID, LVM, ZFS, encryption manageme
 14. Fail closed whenever device identity or state is uncertain.
 
 ## 6. API
-- `GET /api/health`: health status (public, no sensitive data).
+- `GET /api/health`: basic API liveness status (public, no sensitive data).
+- `GET /api/system`: authenticated read-only host metrics and health warnings.
 - `GET /api/session`: current authentication state and CSRF token.
 - `POST /api/login`: authenticate using the configured password; CSRF required.
 - `POST /api/logout`: end session; authentication and CSRF required.
@@ -110,9 +115,9 @@ Formatting, partitioning, filesystem repair, RAID, LVM, ZFS, encryption manageme
 - `GET /api/registrations` includes each registration's generated share name and enabled state.
 
 ## 7. Test requirements
-**Backend:** authentication, session, CSRF, lsblk parsing, missing fields, protected mount points, command failures/timeouts, and API responses. Mock OS commands; no root or physical disks required.
+**Backend:** authentication, session, CSRF, lsblk parsing, missing fields, protected mount points, command failures/timeouts, system metric parsing, missing sensors, CPU sampling, health thresholds, and API responses. Mock OS commands; no root or physical disks required.
 
-**Frontend:** login, loading, populated, empty, refresh, registration, and error states. No Raspberry Pi required.
+**Frontend:** login, loading, populated, empty, refresh, registration, error states, and server health metrics/warnings. No Raspberry Pi required.
 
 **CI:** run pytest, frontend unit tests, and production build on pushes and pull requests. CI must not need secrets or hardware.
 

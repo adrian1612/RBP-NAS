@@ -1,16 +1,54 @@
 # RBP-NAS
 
-Lightweight browser-based USB storage manager for Raspberry Pi.
+**RBP-NAS is a lightweight Raspberry Pi NAS platform.** Its goal is to provide one browser-based control panel for storage and the services that make a home NAS useful.
 
-## Stack
-- Backend: Python 3 + Flask + Waitress
-- Frontend: React + TypeScript + Vite + Tailwind CSS
-- Icons: Font Awesome Free
-- Tests: pytest; Vitest + React Testing Library
-- CI: GitHub Actions
+The long-term platform combines:
+
+- **Storage management:** discover drives, register them safely, mount and unmount them, manage logical storage roles, and handle drive replacement.
+- **Samba:** provide Windows and other LAN clients with network file shares.
+- **Syncthing:** synchronize files and phone photos while preserving device identities, folder IDs, and synchronization settings.
+- **Tailscale:** provide secure, user-authorized remote access to the NAS.
+- **PiGallery2:** browse photos and videos stored on managed media.
+- **Platform management:** install, configure, monitor, update, back up, and recover the platform without routine SSH administration.
+
+See [the architecture](docs/ARCHITECTURE.md), [product requirements](docs/REQUIREMENTS.md), [roadmap](docs/ROADMAP.md), and [current manual deployment guide](docs/DEPLOYMENT.md).
+
+## Current implementation
+
+The current `main` branch is the foundation of the platform, not yet the complete installer or service manager. It currently includes:
+
+- Flask + Waitress backend and React + TypeScript + Vite frontend.
+- Password authentication, server-side sessions, and CSRF protection.
+- Read-only host and USB storage inventory, health metrics, and automatic inventory refresh.
+- UUID-based metadata registration for supported removable partitions.
+- Explicit mount and normal-unmount actions through a separate restricted root-owned helper.
+- Per-drive Samba share enable/disable through a separate restricted helper.
+- Safeguards for existing Samba shares, stale FUSE mounts, and scoped release of the selected drive's SMB sessions.
+- Backend and frontend tests plus GitHub Actions CI.
+
+**Not implemented yet:** one-command installation, automated Syncthing/Tailscale/PiGallery2 installation or configuration, management of those services from the dashboard, safe adoption of existing system-managed drives such as an `/etc/fstab` drive, logical storage-role replacement, and integrated backup/restore or upgrade orchestration.
+
+The current deployment guide is a staged manual deployment guide. It is not the future all-in-one installer.
+
+## Technology
+
+| Layer | Technology |
+|---|---|
+| Backend | Python 3, Flask, Waitress |
+| Frontend | React, TypeScript, Vite |
+| CSS | Tailwind CSS |
+| Icons | Font Awesome Free |
+| Backend tests | pytest |
+| Frontend tests | Vitest, React Testing Library |
+| CI | GitHub Actions |
+| Host service management | systemd |
+
+The design avoids Docker and heavyweight management suites by default. Service integrations should use supported host packages and service managers, with explicit version and resource constraints.
 
 ## Local development
+
 Backend:
+
 ```sh
 cd backend
 python -m venv .venv
@@ -22,6 +60,7 @@ python run.py
 ```
 
 Frontend (in another terminal):
+
 ```sh
 cd frontend
 npm install
@@ -30,17 +69,28 @@ npm run dev
 
 The Vite server proxies `/api` to Flask on port 5000. Open the Vite URL and sign in with `NAS_ADMIN_PASSWORD`.
 
-## Security configuration
-- Set `NAS_ADMIN_PASSWORD` to a long, unique password before starting the backend. If it is missing, login is disabled.
-- Set `NAS_SECRET_KEY` to a persistent random secret (at least 32 random bytes, represented as hex). Keep it private and do not commit it.
-- Session cookies are HttpOnly and SameSite=Strict. CSRF tokens are required for login, logout, registration, mount/unmount, and enabling/disabling shares.
-- `NAS_COOKIE_SECURE=1` enables Secure cookies and should be used when serving the app over HTTPS. Leave it unset for a trusted local HTTP-only LAN during development; do not expose this app to the public internet.
-- The production runtime serves the built frontend and API from one origin using Waitress. It binds to loopback by default; configure a trusted-LAN address only when needed. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) before deployment.
+## Security and data safety
+
+- Set a long, unique `NAS_ADMIN_PASSWORD` before starting the backend. If it is missing, login is disabled.
+- Set a persistent random `NAS_SECRET_KEY` outside the repository. Never commit or share it.
+- Session cookies are HttpOnly and SameSite=Strict. CSRF tokens are required for state-changing requests.
+- Use `NAS_COOKIE_SECURE=1` when serving the app over HTTPS. Do not expose the current HTTP deployment directly to the public internet.
+- The web process runs unprivileged. Storage and Samba mutations use separate, fixed, root-owned helpers and narrowly scoped sudo rules.
+- Device identity is based on filesystem UUID, not transient names such as `/dev/sda1`.
+- RBP-NAS must never silently format, partition, wipe, repair, or overwrite a drive, service configuration, share, or user data.
+- A missing drive must never let Syncthing or another service write into the empty mountpoint directory on the Raspberry Pi root filesystem.
+- Existing service configuration and data must be detected and preserved; adoption or migration requires explicit user action.
 
 ## Tests
+
 ```sh
 cd backend && pytest -q
 cd frontend && npm test -- --run && npm run build
 ```
 
-See [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) and [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). The app includes confirmation-protected mount/unmount and per-drive Samba share controls backed by separate restricted root-owned helpers. Installing the web application does not automatically install either helper or configure sudoers; follow the staged instructions in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) and verify the installed helper versions before enabling privileged actions. Samba changes are limited to a marked managed block; existing shares are preserved. The app does not format, partition, repair filesystems, or edit fstab.
+## Documentation
+
+- [Architecture and service boundaries](docs/ARCHITECTURE.md)
+- [Product requirements and safety guardrails](docs/REQUIREMENTS.md)
+- [Delivery roadmap and implementation status](docs/ROADMAP.md)
+- [Current manual deployment procedure](docs/DEPLOYMENT.md)

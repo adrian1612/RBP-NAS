@@ -1,0 +1,115 @@
+import json
+import os
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+
+from installer import identity, runtime
+
+
+def setup_runtime_tree(tmp_path):
+    app = tmp_path / "opt/rbp-nas"
+    backend = app / "backend"
+    config = tmp_path / "etc/rbp-nas"
+    backend.mkdir(parents=True)
+    config.mkdir(parents=True)
+    (backend / "requirements.txt").write_text("Flask>=3.0,<4.0\nwaitress>=3.0,<4.0\n")
+    backup = tmp_path / "var/lib/rbp-nas-installer-backups"
+    backup.parent.mkdir(parents=True)
+    return app, backend, config, backup
+
+
+def service_identity():
+    import pwd
+    import grp
+    account = pwd.getpwuid(os.getuid())
+    group = grp.getgrgid(os.getgid())
+    return identity.ServiceIdentity(account.pw_name, account.pw_uid or 1, account.pw_gid, group.gr_name)
+
+
+def mock_runtime_commands(monkeypatch, *, fail_call=None):
+    calls = []
+
+    def fake_run(command, **kwargs):
+        calls.append(command)
+        if "-m" in command and "venv" in command:
+            stage = Path(command[-1])
+            (stage / "bin").mkdir()
+            (stage / "bin/python").write_text("#!/bin/sh\n")
+            (stage / "bin/python").chmod(0o755)
+        if fail_call == len(calls):
+            return SimpleNamespace(returncode=1, stdout="", stderr="injected failure")
+        output = "3.13.1\n" if "-c" in command else ""
+        return SimpleNamespace(returncode=0, stdout=output, stderr="")
+
+    monkeypatch.setattr(runtime.subprocess, "run", fake_run)
+    monkeypatch.setattr(runtime, "RUNUSER", sys.executable)
+    monkeypatch.setattr(runtime, "SYSTEM_PYTHON", sys.executable)
+    return calls
+
+
+def test_runtime_provisions_as_selected_user_and_records_manifest(tmp_path, monkeypatch):
+    app, backend, config, backup = setup_runtime_tree(tmp_path)
+    calls = mock_runtime_commands(monkeypatch)
+    result = runtime.provision_runtime(
+        service_identity(), app_dir=app, config_dir=config, backup_root=backup,
+    )
+    assert result["state"] == "runtime-provisioned"
+    assert result["service_user"] == service_identity().username
+    assert (backend / ".venv/bin/python").is_file()
+    manifest = json.loads((config / "runtime-manifest.json").read_text())
+    assert manifest["service_uid"] == service_identity().uid
+    assert manifest["python_version"] == "3.13.1"
+    assert len(calls) == 4
+    assert all(call[0] == sys.executable and "--user" in call for call in calls)
+
+
+def test_existing_runtime_is_never_overwritten(tmp_path, monkeypatch):
+    app, backend, config, backup = setup_runtime_tree(tmp_path)
+    (backend / ".venv").mkdir()
+    with pytest.raises(runtime.RuntimeProvisionError, match="already exists"):
+        runtime.provision_runtime(
+            service_identity(), app_dir=app, config_dir=config, backup_root=backup,
+        )
+    assert not (config / "runtime-manifest.json").exists()
+
+
+def test_pip_failure_cleans_only_private_staging_runtime(tmp_path, monkeypatch):
+    app, backend, config, backup = setup_runtime_tree(tmp_path)
+    mock_runtime_commands(monkeypatch, fail_call=2)
+    with pytest.raises(runtime.RuntimeProvisionError, match="injected failure"):
+        runtime.provision_runtime(
+            service_identity(), app_dir=app, config_dir=config, backup_root=backup,
+        )
+    assert not (backend / ".venv").exists()
+    assert not list(backend.glob(".venv.staging-*"))
+
+
+def test_requirements_options_and_direct_urls_are_rejected(tmp_path):
+    path = tmp_path / "requirements.txt"
+    for value in ("--index-url https://example.invalid", "-r other.txt", "https://example.invalid/pkg.whl", "git+https://example.invalid/repo"):
+        path.write_text(value + "\n")
+        with pytest.raises(runtime.RuntimeProvisionError, match="package specifiers"):
+            runtime._requirements(path)
+
+
+def test_runtime_manifest_write_failure_removes_new_runtime(tmp_path, monkeypatch):
+    app, backend, config, backup = setup_runtime_tree(tmp_path)
+    mock_runtime_commands(monkeypatch)
+    original = runtime.FileTransaction.replace_file
+
+    def fail_manifest(self, target, content, **kwargs):
+        raise OSError("manifest write injected")
+
+    monkeypatch.setattr(runtime.FileTransaction, "replace_file", fail_manifest)
+    with pytest.raises(OSError, match="manifest write injected"):
+        runtime.provision_runtime(
+            service_identity(), app_dir=app, config_dir=config, backup_root=backup,
+        )
+    assert not (backend / ".venv").exists()
+    assert not (config / "runtime-manifest.json").exists()

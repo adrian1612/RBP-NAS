@@ -416,3 +416,24 @@ def test_systemd_service_allows_netlink_for_samba_interface_discovery():
     assert "AF_INET" in allowed
     assert "AF_INET6" in allowed
     assert "AF_NETLINK" in allowed
+
+
+def test_storage_helper_reports_underlying_command_failure():
+    import importlib.machinery
+    import importlib.util
+    from pathlib import Path
+    import subprocess
+
+    helper = Path(__file__).resolve().parents[1] / "helpers" / "rbp-nas-storage"
+    loader = importlib.machinery.SourceFileLoader("rbp_nas_storage_error_test", str(helper))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+
+    failure = subprocess.CalledProcessError(
+        32, ["umount", "--", "/mnt/rbp-nas/Ultra"],
+        stderr="umount: /mnt/rbp-nas/Ultra: target is busy.",
+    )
+    assert module.failure_detail(failure) == "umount: /mnt/rbp-nas/Ultra: target is busy."
+    timeout = subprocess.TimeoutExpired(["umount", "--", "/mnt/rbp-nas/Ultra"], 15)
+    assert module.failure_detail(timeout) == "umount timed out."

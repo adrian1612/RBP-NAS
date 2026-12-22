@@ -59,15 +59,15 @@ def _safe_directory(path, *, create=False):
             raise TransactionError("Unable to inspect transaction directory path.") from exc
         if stat.S_ISLNK(info.st_mode):
             raise TransactionError("Transaction directory path contains a symbolic link.")
+    parent = path.parent
+    try:
+        parent_info = parent.lstat()
+    except OSError as exc:
+        raise TransactionError("Transaction directory parent must already exist.") from exc
+    if (not stat.S_ISDIR(parent_info.st_mode) or stat.S_ISLNK(parent_info.st_mode)
+            or parent_info.st_uid != os.geteuid() or stat.S_IMODE(parent_info.st_mode) & 0o022):
+        raise TransactionError("Transaction directory parent ownership or permissions are unsafe.")
     if create:
-        parent = path.parent
-        try:
-            parent_info = parent.lstat()
-        except OSError as exc:
-            raise TransactionError("Transaction directory parent must already exist.") from exc
-        if (not stat.S_ISDIR(parent_info.st_mode) or stat.S_ISLNK(parent_info.st_mode)
-                or parent_info.st_uid != os.geteuid() or stat.S_IMODE(parent_info.st_mode) & 0o022):
-            raise TransactionError("Transaction directory parent ownership or permissions are unsafe.")
         try:
             path.mkdir(mode=0o700)
             _fsync_directory(parent)

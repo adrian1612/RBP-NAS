@@ -33,6 +33,13 @@
 - Preview mount path and share name before saving.
 - Reject duplicate UUIDs, unsafe names, and paths outside the managed mount root.
 
+### Drive registration — metadata only
+- Allow registration only for connected, removable, unmounted partitions with a recognized filesystem and UUID.
+- Assign a unique friendly name (1–32 safe characters) and store against filesystem UUID, never /dev/sdX.
+- Persist metadata in the app registry using an atomic file replacement.
+- Reject protected, mounted, non-removable, unrecognized, duplicate, or unsafe entries.
+- Registration does not mount, format, partition, edit fstab, or change Samba.
+
 ### Mount / unmount (planned)
 - Explicit user action and confirmation required.
 - Refuse system/boot partitions and protected or busy volumes.
@@ -71,6 +78,8 @@ Formatting, partitioning, filesystem repair, RAID, LVM, ZFS, encryption manageme
 ## 6. Current API
 - `GET /api/health`: health status.
 - `GET /api/drives`: read-only partition inventory from lsblk.
+- `GET /api/registrations`: list locally saved drive registrations.
+- `POST /api/registrations`: register eligible partitions by UUID; metadata-only.
 - No storage mutation endpoints in the foundation.
 
 ## 7. Test requirements

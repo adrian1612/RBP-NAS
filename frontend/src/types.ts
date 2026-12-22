@@ -5,3 +5,7 @@ export type Drive = {
   read_only: boolean; model: string | null; serial: string | null;
   status: "mounted" | "unmounted" | "protected" | string;
 };
+export type Registration = {
+  uuid: string; name: string; filesystem: string | null;
+  label: string | null; model: string | null; created_at: string;
+};

@@ -39,6 +39,28 @@ def test_create_role_requires_registered_drive(role_client):
     assert response.status_code == 404
 
 
+def test_role_assignment_refuses_disconnected_drive(tmp_path):
+    app = create_app(
+        drive_provider=lambda: [],
+        registry_path=tmp_path / "registrations.json",
+        role_registry_path=tmp_path / "roles.json",
+        config={"TESTING": True, "NAS_ADMIN_PASSWORD": "test-password", "SECRET_KEY": "test-secret"},
+    )
+    client = app.test_client()
+    csrf = client.get("/api/session").get_json()["csrfToken"]
+    csrf = client.post("/api/login", json={"password": "test-password"},
+                       headers={"X-CSRF-Token": csrf}).get_json()["csrfToken"]
+    # Seed a valid registration using the normal API before simulating removal.
+    app.config["TESTING"] = True
+    from app.services.registry import DriveRegistry
+    DriveRegistry(tmp_path / "registrations.json").register(USB, "Spare USB")
+    response = client.post("/api/roles", json={
+        "role_id": "backup", "name": "Backup", "uuid": "usb-uuid",
+    }, headers={"X-CSRF-Token": csrf})
+    assert response.status_code == 409
+    assert "not currently connected" in response.get_json()["error"]
+
+
 def test_create_and_list_role_is_metadata_only(role_client, tmp_path):
     client, csrf = role_client
     registered = client.post("/api/registrations", json={"uuid": "usb-uuid", "name": "Spare USB"},

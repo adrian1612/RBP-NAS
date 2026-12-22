@@ -89,6 +89,44 @@ def build_install_plan(archive_path, checksum_path=None, *, username="admin",
     }
 
 
+def _prepare_stage_parent(parent):
+    parent = Path(os.path.abspath(parent))
+    for component in (parent, *parent.parents):
+        if component == Path("/"):
+            break
+        try:
+            info = component.lstat()
+        except FileNotFoundError:
+            continue
+        except OSError as exc:
+            raise InstallPlanError("Unable to inspect staging path safely.") from exc
+        if stat.S_ISLNK(info.st_mode):
+            raise InstallPlanError("Staging path must not contain symbolic links.")
+    if not parent.exists():
+        ancestor = parent.parent
+        try:
+            info = ancestor.lstat()
+        except OSError as exc:
+            raise InstallPlanError("Staging parent must exist or be directly beneath a trusted temporary directory.") from exc
+        if (not stat.S_ISDIR(info.st_mode) or stat.S_ISLNK(info.st_mode)
+                or not (stat.S_IMODE(info.st_mode) & stat.S_ISVTX)):
+            raise InstallPlanError("A missing staging parent may only be created directly beneath a sticky temporary directory.")
+        try:
+            parent.mkdir(mode=0o700)
+        except FileExistsError:
+            pass
+        except OSError as exc:
+            raise InstallPlanError("Unable to create the private staging parent.") from exc
+    try:
+        info = parent.lstat()
+    except OSError as exc:
+        raise InstallPlanError("Staging parent is unavailable.") from exc
+    if (not stat.S_ISDIR(info.st_mode) or stat.S_ISLNK(info.st_mode)
+            or info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) & 0o022):
+        raise InstallPlanError("Staging parent ownership or permissions are unsafe.")
+    return parent
+
+
 def stage_install(plan, archive_path, destination, *, confirmation):
     """Extract and render candidate files only after an explicit owner phrase."""
     if confirmation != CONFIRMATION_PHRASE:
@@ -97,7 +135,8 @@ def stage_install(plan, archive_path, destination, *, confirmation):
         )
     if not isinstance(plan, dict) or plan.get("mode") != "verified-install-plan":
         raise InstallPlanError("A valid verified installation plan is required.")
-    destination = Path(destination)
+    destination = Path(os.path.abspath(destination))
+    _prepare_stage_parent(destination.parent)
     if destination.exists() or destination.is_symlink():
         try:
             info = destination.lstat()
@@ -160,7 +199,6 @@ def stage_install(plan, archive_path, destination, *, confirmation):
         except (OSError, archive.ArchiveError) as exc:
             raise InstallPlanError("Existing staging directory is incomplete or cannot be verified; refusing to overwrite it.") from exc
 
-    destination.parent.mkdir(parents=True, exist_ok=True)
     destination.mkdir(mode=0o700)
     try:
         staged = archive.extract_verified_archive(

@@ -106,7 +106,8 @@ def test_identical_runtime_rerun_verifies_and_does_not_rotate_secrets(tmp_path, 
     assert second["host_modified"] is False
     assert (config / "rbp-nas.env").read_text() == secret_before
     assert len(calls) == 2
-    assert any("pip" in call for call in calls)\n    assert any("-c" in call for call in calls)
+    assert any("pip" in call for call in calls)
+    assert any("-c" in call for call in calls)
 
 
 def test_runtime_rerun_refuses_changed_requirements_without_mutation(tmp_path, monkeypatch):

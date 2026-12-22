@@ -1,6 +1,6 @@
 # RBP-NAS — Product Requirements
 
-**Status:** Initial requirements and foundation  
+**Status:** Security baseline and metadata-only registration  
 **Target:** Raspberry Pi 3 Model B, Debian-based Raspberry Pi OS  
 **Goal:** A simple browser interface for managing USB storage without routine SSH access.
 
@@ -21,17 +21,20 @@
 | Frontend tests | Vitest, React Testing Library |
 | CI | GitHub Actions |
 
-## 3. MVP features
+## 3. Features
 ### Dashboard / discovery
 - List connected disk partitions and show model, label, capacity, filesystem, UUID, device path, and mount point.
 - Clearly distinguish mounted, unmounted, protected, and unknown states.
 - Manual refresh plus loading, empty, and error states.
 
-### Register drive (planned)
-- Select a detected partition and give it a friendly name.
-- Identify it by filesystem UUID, never by unstable /dev/sdX path.
-- Preview mount path and share name before saving.
-- Reject duplicate UUIDs, unsafe names, and paths outside the managed mount root.
+### Authentication and request protection
+- Password-based sign-in using a server-side configured secret.
+- Signed, HttpOnly, SameSite=Strict session cookie with an eight-hour lifetime.
+- CSRF token required for login, logout, and every state-changing request.
+- Authenticated access required for drive inventory and registration APIs.
+- No default password; login is disabled if the server password is not configured.
+- Configure a persistent random Flask secret key outside the repository.
+- Intended for a trusted LAN only; no public-internet exposure.
 
 ### Drive registration — metadata only
 - Allow registration only for connected, removable, unmounted partitions with a recognized filesystem and UUID.
@@ -72,34 +75,37 @@ Formatting, partitioning, filesystem repair, RAID, LVM, ZFS, encryption manageme
 10. Back up config, validate before applying, and roll back on failure.
 11. Refuse uncertain or busy unmounts; never force by default.
 12. Log action, UUID, timestamp, and result; never log secrets.
-13. Before write actions exist, add authentication and CSRF protection; bind to trusted LAN by default.
+13. Authentication and CSRF protection must be in place before adding storage mutation endpoints.
 14. Fail closed whenever device identity or state is uncertain.
 
-## 6. Current API
-- `GET /api/health`: health status.
-- `GET /api/drives`: read-only partition inventory from lsblk.
-- `GET /api/registrations`: list locally saved drive registrations.
-- `POST /api/registrations`: register eligible partitions by UUID; metadata-only.
-- No storage mutation endpoints in the foundation.
+## 6. API
+- `GET /api/health`: health status (public, no sensitive data).
+- `GET /api/session`: current authentication state and CSRF token.
+- `POST /api/login`: authenticate using the configured password; CSRF required.
+- `POST /api/logout`: end session; authentication and CSRF required.
+- `GET /api/drives`: authenticated, read-only partition inventory from lsblk.
+- `GET /api/registrations`: authenticated list of saved registrations.
+- `POST /api/registrations`: authenticated, CSRF-protected metadata-only registration.
+- No storage mutation endpoints exist.
 
 ## 7. Test requirements
-**Backend:** test lsblk parsing, missing fields, protected mount points, command failures/timeouts, and API responses. Mock OS commands; no root or physical disks required.
+**Backend:** authentication, session, CSRF, lsblk parsing, missing fields, protected mount points, command failures/timeouts, and API responses. Mock OS commands; no root or physical disks required.
 
-**Frontend:** test loading, populated, empty, refresh, and error states; use accessible labels and status text. No Raspberry Pi required.
+**Frontend:** login, loading, populated, empty, refresh, registration, and error states. No Raspberry Pi required.
 
 **CI:** run pytest, frontend unit tests, and production build on pushes and pull requests. CI must not need secrets or hardware.
 
 ## 8. Acceptance criteria
-- Local setup is documented and reproducible.
+- Login is required before viewing inventory or registrations.
+- State-changing endpoints reject missing or invalid CSRF tokens.
+- No default password or repository-stored secrets.
+- Existing data, services, and Samba configuration remain untouched.
+- Initial version cannot mount, format, partition, repair, or change system configuration.
 - Backend and frontend tests pass in GitHub Actions.
-- Production frontend build passes in CI.
-- Dashboard displays discovered partitions and mount status.
-- Initial version cannot change disk or system state.
-- Development/tests do not touch existing Raspberry Pi services or storage.
 
 ## 9. Delivery phases
 1. Foundation: requirements, read-only discovery, UI shell, unit tests, CI.
-2. Registration: registry, safe names, path validation.
+2. Registration and security: persistent metadata registry, safe names, password login, CSRF.
 3. Mount lifecycle: isolated privileged helper, confirmations, rollback, tests.
 4. Samba integration: additive share management, validation, rollback.
 5. Device events: safe disconnect/reconnect and testing with the spare USB drive.

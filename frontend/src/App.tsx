@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faHardDrive, faRotate, faCircleCheck, faCircleExclamation, faPlus, faLock } from "@fortawesome/free-solid-svg-icons";
+import { faHardDrive, faRotate, faCircleCheck, faCircleExclamation, faPlus, faLock, faRightFromBracket } from "@fortawesome/free-solid-svg-icons";
 import type { Drive, Registration } from "./types";
 
 function formatBytes(bytes: number | null) {
@@ -16,7 +16,14 @@ function statusLabel(status: Drive["status"]) {
   return "Not mounted";
 }
 
+type SessionResponse = { authenticated: boolean; csrfToken: string };
 export default function App() {
+  const [authenticated, setAuthenticated] = useState(false);
+  const [sessionReady, setSessionReady] = useState(false);
+  const [csrfToken, setCsrfToken] = useState("");
+  const [password, setPassword] = useState("");
+  const [loginBusy, setLoginBusy] = useState(false);
+  const [loginError, setLoginError] = useState("");
   const [drives, setDrives] = useState<Drive[]>([]);
   const [registrations, setRegistrations] = useState<Registration[]>([]);
   const [loading, setLoading] = useState(true);
@@ -30,6 +37,7 @@ export default function App() {
     setLoading(true); setError("");
     try {
       const [dr, rr] = await Promise.all([fetch("/api/drives"), fetch("/api/registrations")]);
+      if (dr.status === 401 || rr.status === 401) { setAuthenticated(false); return; }
       if (!dr.ok || !rr.ok) throw new Error("Inventory unavailable");
       const d = await dr.json() as {drives: Drive[]};
       const r = await rr.json() as {registrations: Registration[]};
@@ -38,16 +46,58 @@ export default function App() {
       setError("Can't load NAS storage information. Check that the backend is running.");
     } finally { setLoading(false); }
   }, []);
-  useEffect(() => { void loadDrives(); }, [loadDrives]);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/session").then(async response => {
+      if (!response.ok) throw new Error("Session unavailable");
+      return await response.json() as SessionResponse;
+    }).then(data => {
+      if (!active) return;
+      setCsrfToken(data.csrfToken);
+      setAuthenticated(data.authenticated);
+      setSessionReady(true);
+      if (data.authenticated) void loadDrives();
+      else setLoading(false);
+    }).catch(() => {
+      if (active) { setLoginError("Can't connect to the NAS manager."); setSessionReady(true); setLoading(false); }
+    });
+    return () => { active = false; };
+  }, [loadDrives]);
+
+  async function submitLogin(event: React.FormEvent) {
+    event.preventDefault(); setLoginBusy(true); setLoginError("");
+    try {
+      const response = await fetch("/api/login", {
+        method: "POST", headers: {"Content-Type":"application/json", "X-CSRF-Token":csrfToken},
+        body: JSON.stringify({password}),
+      });
+      const data = await response.json() as {error?:string; csrfToken?:string};
+      if (!response.ok || !data.csrfToken) throw new Error(data.error || "Login failed.");
+      setCsrfToken(data.csrfToken); setAuthenticated(true); setPassword("");
+      await loadDrives();
+    } catch (err) {
+      setLoginError(err instanceof Error ? err.message : "Login failed.");
+    } finally { setLoginBusy(false); }
+  }
+
+  async function logout() {
+    try {
+      await fetch("/api/logout", {method:"POST", headers:{"X-CSRF-Token":csrfToken}});
+    } finally {
+      setAuthenticated(false); setDrives([]); setRegistrations([]); setNotice(""); setError("");
+    }
+  }
 
   async function submitRegistration(uuid: string) {
     setSaving(true); setNotice(""); setError("");
     try {
       const response = await fetch("/api/registrations", {
-        method:"POST", headers:{"Content-Type":"application/json"},
+        method:"POST", headers:{"Content-Type":"application/json", "X-CSRF-Token":csrfToken},
         body:JSON.stringify({uuid, name:driveName}),
       });
       const data = await response.json() as {error?:string};
+      if (response.status === 401) { setAuthenticated(false); throw new Error("Your session expired. Please sign in again."); }
       if (!response.ok) throw new Error(data.error || "Registration failed.");
       setNotice("Drive registered. No changes were made to the drive.");
       setFormUuid(null); setDriveName("");
@@ -57,10 +107,23 @@ export default function App() {
     } finally { setSaving(false); }
   }
 
+  if (!sessionReady) return <main className="grid min-h-screen place-items-center bg-slate-50"><p className="text-sm text-slate-500">Connecting to RBP-NAS…</p></main>;
+  if (!authenticated) return <main className="grid min-h-screen place-items-center bg-slate-50 px-5">
+    <form onSubmit={submitLogin} className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-7 shadow-sm">
+      <div className="mb-5 flex items-center gap-3"><div className="rounded-xl bg-slate-900 p-3 text-white"><FontAwesomeIcon icon={faHardDrive}/></div><div><h1 className="text-lg font-bold">RBP-NAS</h1><p className="text-xs text-slate-500">Storage manager</p></div></div>
+      <h2 className="text-xl font-semibold text-slate-900">Sign in</h2>
+      <p className="mt-1 text-sm text-slate-500">Enter your NAS manager password to continue.</p>
+      {loginError && <p role="alert" className="mt-4 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{loginError}</p>}
+      <label htmlFor="nas-password" className="mt-5 block text-sm font-medium text-slate-700">Password</label>
+      <input id="nas-password" type="password" autoComplete="current-password" required value={password} onChange={event=>setPassword(event.target.value)} className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"/>
+      <button type="submit" disabled={loginBusy||!password} className="mt-4 w-full rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{loginBusy?"Signing in…":"Sign in"}</button>
+    </form>
+  </main>;
+
   return <main className="min-h-screen bg-slate-50">
     <header className="border-b border-slate-200 bg-white"><div className="mx-auto flex max-w-5xl items-center justify-between px-5 py-5">
       <div className="flex items-center gap-3"><div className="rounded-xl bg-slate-900 p-3 text-white"><FontAwesomeIcon icon={faHardDrive}/></div><div><h1 className="text-lg font-bold tracking-tight">RBP-NAS</h1><p className="text-xs text-slate-500">Storage manager</p></div></div>
-      <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700">Local network</span>
+      <div className="flex items-center gap-3"><span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700">Signed in</span><button onClick={()=>void logout()} className="inline-flex items-center gap-2 rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700"><FontAwesomeIcon icon={faRightFromBracket}/> Sign out</button></div>
     </div></header>
     <section className="mx-auto max-w-5xl px-5 py-8">
       <div className="mb-6 flex flex-wrap items-end justify-between gap-4"><div><p className="text-sm font-medium text-sky-700">OVERVIEW</p><h2 className="mt-1 text-2xl font-bold text-slate-900">Connected drives</h2><p className="mt-1 text-sm text-slate-500">View and register USB storage connected to your Raspberry Pi.</p></div>

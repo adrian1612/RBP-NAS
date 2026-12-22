@@ -1,3 +1,5 @@
+import pytest
+
 from app import create_app
 from app.services.drives import DriveDiscoveryError
 
@@ -5,54 +7,127 @@ USB = {"name":"sdb1","path":"/dev/sdb1","size_bytes":100000,"filesystem":"ntfs",
        "label":"USB","uuid":"usb-uuid","mountpoints":[],"transport":"usb",
        "removable":True,"read_only":False,"model":"Ultra","serial":"test","status":"unmounted"}
 
+
+@pytest.fixture
+def client(tmp_path):
+    app = create_app(
+        drive_provider=lambda: [USB],
+        registry_path=tmp_path / "registry.json",
+        config={"TESTING": True, "NAS_ADMIN_PASSWORD": "test-password", "SECRET_KEY": "test-secret"},
+    )
+    client = app.test_client()
+    session_response = client.get("/api/session")
+    csrf = session_response.get_json()["csrfToken"]
+    login = client.post("/api/login", json={"password": "test-password"}, headers={"X-CSRF-Token": csrf})
+    assert login.status_code == 200
+    return client, login.get_json()["csrfToken"]
+
+
 def test_health_endpoint():
     response = create_app().test_client().get("/api/health")
     assert response.status_code == 200
     assert response.get_json()["status"] == "ok"
 
-def test_drives_endpoint_returns_inventory():
-    app = create_app(drive_provider=lambda: [{"uuid":"abc","status":"unmounted"}])
-    response = app.test_client().get("/api/drives")
-    assert response.status_code == 200
-    assert response.get_json()["drives"][0]["uuid"] == "abc"
 
-def test_drives_endpoint_hides_internal_error_details():
-    def fail(): raise DriveDiscoveryError("internal command detail")
-    response = create_app(drive_provider=fail).test_client().get("/api/drives")
+def test_session_starts_unauthenticated():
+    response = create_app().test_client().get("/api/session")
+    assert response.status_code == 200
+    assert response.get_json()["authenticated"] is False
+    assert response.get_json()["csrfToken"]
+
+
+def test_api_requires_login():
+    client = create_app().test_client()
+    assert client.get("/api/drives").status_code == 401
+    assert client.get("/api/registrations").status_code == 401
+
+
+def test_login_rejects_wrong_password():
+    client = create_app(config={"TESTING": True, "NAS_ADMIN_PASSWORD": "correct", "SECRET_KEY": "test"})
+    csrf = client.get("/api/session").get_json()["csrfToken"]
+    response = client.post("/api/login", json={"password": "wrong"}, headers={"X-CSRF-Token": csrf})
+    assert response.status_code == 401
+
+
+def test_login_requires_csrf():
+    client = create_app(config={"TESTING": True, "NAS_ADMIN_PASSWORD": "correct", "SECRET_KEY": "test"}).test_client()
+    assert client.post("/api/login", json={"password": "correct"}).status_code == 403
+
+
+def test_login_requires_server_password_configuration():
+    client = create_app(config={"TESTING": True, "NAS_ADMIN_PASSWORD": None, "SECRET_KEY": "test"}).test_client()
+    csrf = client.get("/api/session").get_json()["csrfToken"]
+    response = client.post("/api/login", json={"password": "anything"}, headers={"X-CSRF-Token": csrf})
+    assert response.status_code == 503
+
+
+def test_drives_endpoint_returns_inventory(client):
+    browser, _ = client
+    response = browser.get("/api/drives")
+    assert response.status_code == 200
+    assert response.get_json()["drives"][0]["uuid"] == "usb-uuid"
+
+
+def test_drives_endpoint_hides_internal_error_details(client):
+    browser, _ = client
+    app = create_app(drive_provider=lambda: (_ for _ in ()).throw(DriveDiscoveryError("internal command detail")),
+                     config={"TESTING": True, "NAS_ADMIN_PASSWORD": "test-password", "SECRET_KEY": "test-secret"})
+    # Authenticate a client against the app whose provider is failing.
+    failing = app.test_client()
+    csrf = failing.get("/api/session").get_json()["csrfToken"]
+    token = failing.post("/api/login", json={"password": "test-password"}, headers={"X-CSRF-Token": csrf}).get_json()["csrfToken"]
+    response = failing.get("/api/drives")
     assert response.status_code == 503
     assert "internal command detail" not in response.get_data(as_text=True)
 
-def test_registration_list_starts_empty(tmp_path):
-    response = create_app(registry_path=tmp_path/"registry.json").test_client().get("/api/registrations")
+
+def test_registration_list_starts_empty(client):
+    browser, _ = client
+    response = browser.get("/api/registrations")
     assert response.status_code == 200
     assert response.get_json()["registrations"] == []
 
-def test_register_usb_partition(tmp_path):
-    app = create_app(drive_provider=lambda:[USB], registry_path=tmp_path/"registry.json")
-    response = app.test_client().post("/api/registrations", json={"uuid":"usb-uuid","name":"Spare USB"})
+
+def test_register_usb_partition(client):
+    browser, csrf = client
+    response = browser.post("/api/registrations", json={"uuid":"usb-uuid","name":"Spare USB"},
+                            headers={"X-CSRF-Token": csrf})
     assert response.status_code == 201
     assert response.get_json()["registration"]["name"] == "Spare USB"
 
-def test_protected_volume_rejected(tmp_path):
-    drive = {**USB, "status":"protected"}
-    response = create_app(drive_provider=lambda:[drive], registry_path=tmp_path/"r.json").test_client().post("/api/registrations", json={"uuid":"usb-uuid","name":"No"})
+
+def test_registration_write_requires_csrf(client):
+    browser, _ = client
+    response = browser.post("/api/registrations", json={"uuid":"usb-uuid","name":"Spare USB"})
     assert response.status_code == 403
 
-def test_mounted_volume_rejected(tmp_path):
-    drive = {**USB, "status":"mounted"}
-    response = create_app(drive_provider=lambda:[drive], registry_path=tmp_path/"r.json").test_client().post("/api/registrations", json={"uuid":"usb-uuid","name":"No"})
-    assert response.status_code == 409
 
-def test_non_removable_partition_rejected(tmp_path):
-    drive = {**USB, "removable":False}
-    response = create_app(drive_provider=lambda:[drive], registry_path=tmp_path/"r.json").test_client().post("/api/registrations", json={"uuid":"usb-uuid","name":"No"})
-    assert response.status_code == 403
+@pytest.mark.parametrize("drive,status,expected", [
+    ({**USB, "status":"protected"}, 403, "Protected"),
+    ({**USB, "status":"mounted"}, 409, "unmounted"),
+    ({**USB, "removable":False}, 403, "removable"),
+    ({**USB, "filesystem":None}, 400, "filesystem"),
+])
+def test_ineligible_drive_rejected(tmp_path, drive, status, expected):
+    app = create_app(drive_provider=lambda: [drive], registry_path=tmp_path/"r.json",
+                     config={"TESTING": True, "NAS_ADMIN_PASSWORD": "test-password", "SECRET_KEY": "test"})
+    client = app.test_client()
+    csrf = client.get("/api/session").get_json()["csrfToken"]
+    csrf = client.post("/api/login", json={"password":"test-password"}, headers={"X-CSRF-Token":csrf}).get_json()["csrfToken"]
+    response = client.post("/api/registrations", json={"uuid":"usb-uuid","name":"No"}, headers={"X-CSRF-Token":csrf})
+    assert response.status_code == status
+    assert expected.lower() in response.get_json()["error"].lower()
 
-def test_missing_filesystem_rejected(tmp_path):
-    drive = {**USB, "filesystem":None}
-    response = create_app(drive_provider=lambda:[drive], registry_path=tmp_path/"r.json").test_client().post("/api/registrations", json={"uuid":"usb-uuid","name":"No"})
-    assert response.status_code == 400
 
-def test_unknown_uuid_rejected(tmp_path):
-    response = create_app(drive_provider=lambda:[USB], registry_path=tmp_path/"r.json").test_client().post("/api/registrations", json={"uuid":"missing","name":"No"})
+def test_unknown_uuid_rejected(client):
+    browser, csrf = client
+    response = browser.post("/api/registrations", json={"uuid":"missing","name":"No"},
+                            headers={"X-CSRF-Token": csrf})
     assert response.status_code == 404
+
+
+def test_logout_clears_session(client):
+    browser, csrf = client
+    response = browser.post("/api/logout", headers={"X-CSRF-Token": csrf})
+    assert response.status_code == 200
+    assert browser.get("/api/drives").status_code == 401

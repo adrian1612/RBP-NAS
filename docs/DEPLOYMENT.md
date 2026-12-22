@@ -47,7 +47,7 @@ Create the persistent registry directory and protected environment directory:
 
 For the current manual deployment, write the selected account name to a root-owned identity file. The privileged helpers resolve its actual UID/GID through the system account database; do not store numeric IDs here:
 
-    printf '%s\\n' '{"username":"admin"}' | sudo tee /etc/rbp-nas/identity.json >/dev/null
+    printf '%s\n' '{"username":"admin"}' | sudo tee /etc/rbp-nas/identity.json >/dev/null
     sudo chown root:root /etc/rbp-nas/identity.json
     sudo chmod 0644 /etc/rbp-nas/identity.json
 

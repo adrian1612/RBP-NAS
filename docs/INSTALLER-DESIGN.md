@@ -299,7 +299,7 @@ Replace both occurrences of `TRANSACTION_ID` with the selected 32-character ID. 
 
 Recovery is phase-aware:
 - A service-activation transaction must successfully run `systemctl disable --now rbp-nas.service` and `systemctl daemon-reload` before its files are rolled back. If service cleanup fails, no transaction files are restored and the journal remains retryable.
-- A runtime-provision transaction removes only the recorded default `/opt/rbp-nas/backend/.venv`, after checking its ownership, directory type, parents, and mount status; it then rolls back the environment and state-directory journal actions. Other paths are not recursively deleted.
+- A runtime-provision transaction removes only the recorded default `/opt/rbp-nas/backend/.venv`, after checking its ownership, directory type, symlink-free parents, root and nested mount status; it then rolls back the environment and state-directory journal actions. Other paths are not recursively deleted.
 - Core-payload and inactive-configuration transactions use journaled file restoration and non-recursive removal of empty created directories.
 - Committed and already rolled-back transactions cannot be rolled back. Schema-2 legacy journals are listed but automatic recovery is disabled because they do not persist the target allowlist. Preserve these journals and seek manual review rather than guessing paths.
 - Transaction history and backups are retained; recovery does not delete the journal directory.

@@ -132,8 +132,38 @@ def test_activation_requires_confirmation_and_root(tmp_path, monkeypatch):
 def test_activation_refuses_existing_live_policy(tmp_path, monkeypatch):
     args, _, _, _, live_policy = _fixture(tmp_path, monkeypatch)
     live_policy.write_text("existing policy")
-    with pytest.raises(activation.ActivationError, match="already exists"):
+    with pytest.raises(activation.ActivationError, match="unsafe type"):
         activation.activate_services(**args, runner=Runner(), health_checker=GOOD_HEALTH)
+
+
+def test_already_active_service_rerun_is_verified_no_op(tmp_path, monkeypatch):
+    args, _, candidate, env, live_policy = _fixture(tmp_path, monkeypatch)
+    runner = Runner()
+    first = activation.activate_services(**args, runner=runner, health_checker=GOOD_HEALTH)
+    env_after_first = env.read_bytes()
+    runner.commands.clear()
+    second = activation.activate_services(**args, runner=runner, health_checker=GOOD_HEALTH)
+    assert first["state"] == "service-active-and-healthy"
+    assert second["state"] == "service-already-active-and-healthy"
+    assert second["host_modified"] is False
+    assert env.read_bytes() == env_after_first
+    assert live_policy.read_bytes() == candidate.read_bytes()
+    assert ["/usr/bin/systemctl", "is-enabled", "--quiet", "rbp-nas.service"] in runner.commands
+    assert ["/usr/bin/systemctl", "is-active", "--quiet", "rbp-nas.service"] in runner.commands
+    assert not any("daemon-reload" in command for command in runner.commands)
+    assert not any("enable" in command for command in runner.commands)
+
+
+def test_existing_policy_with_inactive_service_is_not_auto_repaired(tmp_path, monkeypatch):
+    args, _, candidate, env, live_policy = _fixture(tmp_path, monkeypatch)
+    runner = Runner()
+    activation.activate_services(**args, runner=runner, health_checker=GOOD_HEALTH)
+    runner.fail_at = "is-active"
+    with pytest.raises(activation.ActivationError, match="automatic repair is disabled"):
+        activation.activate_services(**args, runner=runner, health_checker=GOOD_HEALTH)
+    assert live_policy.read_bytes() == candidate.read_bytes()
+    assert "NAS_HOST=127.0.0.1" in env.read_text()
+    assert not any("enable" in command for command in runner.commands[-10:])
 
 
 def test_activation_refuses_modified_systemd_unit(tmp_path, monkeypatch):

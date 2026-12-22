@@ -1,0 +1,140 @@
+"""Safe first-stage installer coordinator.
+
+This coordinator deliberately stops at verified staging. It does not write to
+host configuration paths, install packages, activate sudoers/systemd, or start
+services. Those operations remain a separate, reviewed implementation phase.
+"""
+import argparse
+import json
+import shutil
+import sys
+from pathlib import Path
+
+from installer import archive, identity, preflight, sudoers
+
+
+CONFIRMATION_PHRASE = "INSTALL RBP-NAS"
+DEFAULT_STAGE_ROOT = Path("/var/tmp/rbp-nas-staging")
+
+
+class InstallPlanError(RuntimeError):
+    """Raised when installation prerequisites or confirmation are not satisfied."""
+
+
+def build_install_plan(archive_path, checksum_path=None, *, username="admin",
+                       app_dir="/opt/rbp-nas", expected_commit=None,
+                       preflight_report=None, template_path=None):
+    """Build a read-only plan; no staging or host changes occur."""
+    report = preflight_report if preflight_report is not None else preflight.collect_preflight()
+    if not isinstance(report, dict) or report.get("can_install") is not True:
+        raise InstallPlanError("Read-only preflight did not approve installation; no changes were made.")
+    try:
+        selected_identity = identity.resolve_service_identity(username)
+        selected_app_dir = identity.validate_app_dir(app_dir)
+        template_file = Path(template_path) if template_path else Path(__file__).resolve().parents[1] / "deploy/rbp-nas.service.in"
+        template = template_file.read_text(encoding="utf-8")
+        rendered_unit = identity.render_systemd_unit(template, selected_identity, selected_app_dir)
+        identity_json = identity.render_identity_config(selected_identity)
+        sudoers_text = sudoers.render_sudoers_policy(selected_identity.username)
+        archive_report = archive.verify_archive(
+            archive_path, checksum_path, expected_commit=expected_commit
+        )
+    except (OSError, ValueError) as exc:
+        raise InstallPlanError(str(exc)) from exc
+
+    return {
+        "product": "RBP-NAS",
+        "mode": "verified-staging-only",
+        "preflight": report,
+        "identity": {
+            "username": selected_identity.username,
+            "uid": selected_identity.uid,
+            "gid": selected_identity.gid,
+            "group": selected_identity.group_name,
+        },
+        "app_dir": selected_app_dir,
+        "archive": archive_report,
+        "planned_host_changes": [
+            {"path": selected_app_dir, "purpose": "application files and runtime"},
+            {"path": "/etc/rbp-nas/identity.json", "purpose": "trusted helper identity"},
+            {"path": "/etc/systemd/system/rbp-nas.service", "purpose": "dashboard service unit"},
+            {"path": "/etc/sudoers.d/rbp-nas", "purpose": "restricted helper authorization"},
+            {"path": "/usr/local/libexec/rbp-nas-storage", "purpose": "storage helper"},
+            {"path": "/usr/local/libexec/rbp-nas-samba", "purpose": "Samba helper"},
+        ],
+        "activation": "not implemented; no daemon reload, sudoers activation, enable, or start",
+        "_candidates": {
+            "systemd": rendered_unit,
+            "identity": identity_json,
+            "sudoers": sudoers_text,
+        },
+    }
+
+
+def stage_install(plan, archive_path, destination, *, confirmation):
+    """Extract and render candidate files only after an explicit owner phrase."""
+    if confirmation != CONFIRMATION_PHRASE:
+        raise InstallPlanError(
+            f"Explicit owner confirmation required: type '{CONFIRMATION_PHRASE}'. No files were staged."
+        )
+    if not isinstance(plan, dict) or plan.get("mode") != "verified-staging-only":
+        raise InstallPlanError("A valid verified installation plan is required.")
+    destination = Path(destination)
+    if destination.exists() or destination.is_symlink():
+        raise InstallPlanError("Staging destination must be a new, non-existing directory.")
+
+    staged = archive.extract_verified_archive(
+        archive_path, destination / "package",
+        expected_commit=plan["archive"]["manifest"]["commit"],
+    )
+    candidates = destination / "candidates"
+    try:
+        candidates.mkdir(mode=0o700)
+        (candidates / "rbp-nas.service").write_text(plan["_candidates"]["systemd"], encoding="utf-8")
+        (candidates / "identity.json").write_text(plan["_candidates"]["identity"], encoding="utf-8")
+        (candidates / "rbp-nas.sudoers").write_text(plan["_candidates"]["sudoers"], encoding="utf-8")
+        for path in candidates.iterdir():
+            path.chmod(0o600)
+    except Exception:
+        shutil.rmtree(destination, ignore_errors=True)
+        raise
+    return {
+        "state": "staged-not-installed",
+        "staging_directory": str(destination),
+        "package": staged,
+        "candidate_files": [str(path) for path in sorted(candidates.iterdir())],
+        "host_modified": False,
+        "activation_performed": False,
+    }
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Prepare a verified RBP-NAS installation (staging only).")
+    parser.add_argument("--archive", required=True, help="Deployment .tar.gz archive.")
+    parser.add_argument("--checksum", help="Detached .sha256 file; defaults to ARCHIVE.sha256.")
+    parser.add_argument("--username", default="admin", help="Existing non-root Linux account (default: admin).")
+    parser.add_argument("--app-dir", default="/opt/rbp-nas")
+    parser.add_argument("--expected-commit")
+    parser.add_argument("--stage-dir", default=str(DEFAULT_STAGE_ROOT / "pending"))
+    parser.add_argument("--confirm", help=f"Required exact owner confirmation phrase: {CONFIRMATION_PHRASE}")
+    args = parser.parse_args(argv)
+    try:
+        plan = build_install_plan(
+            args.archive, args.checksum, username=args.username, app_dir=args.app_dir,
+            expected_commit=args.expected_commit,
+        )
+        public_plan = {key: value for key, value in plan.items() if not key.startswith("_")}
+        print(json.dumps(public_plan, indent=2))
+        if args.confirm is not None:
+            result = stage_install(plan, args.archive, args.stage_dir, confirmation=args.confirm)
+            print(json.dumps(result, indent=2))
+        else:
+            print(f"\nNo files staged. Review the plan, then rerun with --confirm '{CONFIRMATION_PHRASE}'.")
+    except (InstallPlanError, archive.ArchiveError) as exc:
+        print(f"RBP-NAS installer stopped safely: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

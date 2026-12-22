@@ -1,4 +1,4 @@
-"""Durable rollback primitives for installer-owned regular-file changes.
+"""Durable rollback primitives for installer-owned file and directory changes.
 
 This module does not install packages, create accounts, or change service state.
 Callers must complete read-only preflight and obtain explicit owner confirmation.
@@ -295,7 +295,7 @@ def recover_transaction(backup_dir, *, backup_root, allowed_roots=DEFAULT_ALLOWE
 
 
 class FileTransaction:
-    """Atomically replace files with a durable write-ahead rollback journal."""
+    """Track atomic file replacement and empty-directory creation durably."""
 
     def __init__(self, backup_root, *, allowed_roots=DEFAULT_ALLOWED_ROOTS):
         self.backup_root = Path(backup_root)

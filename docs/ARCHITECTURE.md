@@ -175,14 +175,14 @@ Installation must be idempotent and support optional integrations. Existing inst
 
 ## 9. Current versus target deployment
 
-Current repository deployment remains partially manual. The repository now includes a transaction-aware installer foundation, explicit Debian prerequisite handling, and a one-time first-run administrator setup flow, but service activation and recovery are not yet complete:
+Current repository deployment remains partially manual. The repository now includes read-only preflight, explicit Debian prerequisite handling, verified archive staging, transactional static payload/runtime/configuration phases, one-time first-run administrator setup, and a separately confirmed activation phase. Activation publishes the exact helper-only sudoers policy, checks the expected helper grants, reloads systemd, enables/starts the unit, and verifies local API health. It defaults to loopback and allows an explicit private LAN/Tailscale interface address. Failure cleanup is journaled; incomplete cleanup leaves the transaction available for recovery. The installer is still not a complete all-in-one lifecycle tool:
 
 - One systemd unit runs the Flask/Waitress application.
 - The frontend is built separately.
 - The storage and Samba helpers are manually installed and separately authorized.
 - The repository does not currently contain an all-in-one installer or integrated Syncthing, Tailscale, and PiGallery2 adapters.
 
-The target deployment adds the installer and selected service adapters. Documentation must continue to label these as planned until code, tests, and hardware verification exist.
+The remaining target deployment work includes idempotent reruns, supported recovery/update flows, immutable release assets, broader verification, and selected service adapters. Documentation must continue to label these as planned until code, tests, and hardware verification exist.
 
 ## 10. Decisions required before a generic installer
 

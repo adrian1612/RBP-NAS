@@ -105,7 +105,7 @@ def test_confirmed_stage_contains_candidates_but_does_not_touch_host(tmp_path, m
 def test_existing_staging_destination_is_never_overwritten(tmp_path):
     destination = tmp_path / "existing"
     destination.mkdir()
-    with pytest.raises(install_module.InstallPlanError, match="incomplete"):
+    with pytest.raises(install_module.InstallPlanError, match="unsafe"):
         install_module.stage_install(
             {"mode": "verified-install-plan"}, tmp_path / "unused",
             destination, confirmation=install_module.CONFIRMATION_PHRASE,

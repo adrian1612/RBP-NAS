@@ -242,6 +242,7 @@ def test_recovery_accepts_existing_file_that_was_not_replaced_before_crash(tmp_p
     original = target.read_bytes()
     backup = tx.backup_dir / "0000.backup"
     backup.write_bytes(original)
+    backup.chmod(0o600)
     import hashlib
     action = {
         "kind": "file", "target": str(target), "backup": "0000.backup",

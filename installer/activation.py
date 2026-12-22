@@ -54,6 +54,15 @@ def _safe_regular_file(path, *, expected_mode=None, max_bytes=128 * 1024):
         raise ActivationError(f"Required installer file is unavailable: {path}") from exc
     if not stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode):
         raise ActivationError(f"Installer file must be a regular non-symlink file: {path}")
+    for parent in path.parents:
+        if parent == Path("/"):
+            break
+        try:
+            parent_info = parent.lstat()
+        except OSError as exc:
+            raise ActivationError(f"Installer file parent is unavailable: {parent}") from exc
+        if not stat.S_ISDIR(parent_info.st_mode) or stat.S_ISLNK(parent_info.st_mode):
+            raise ActivationError(f"Installer file path contains an unsafe parent: {parent}")
     if info.st_uid != os.geteuid() or info.st_size > max_bytes:
         raise ActivationError(f"Installer file ownership or size is unsafe: {path}")
     if expected_mode is not None and stat.S_IMODE(info.st_mode) != expected_mode:
@@ -76,8 +85,8 @@ def _safe_root_directory(path):
 
 def _updated_environment(path, listen_address):
     info = _safe_regular_file(path, max_bytes=64 * 1024)
-    if stat.S_IMODE(info.st_mode) & 0o007:
-        raise ActivationError("Runtime environment file must not be accessible by other users.")
+    if stat.S_IMODE(info.st_mode) & 0o027:
+        raise ActivationError("Runtime environment file must not be group-writable or accessible by other users.")
     try:
         raw = Path(path).read_text(encoding="utf-8")
     except (OSError, UnicodeError) as exc:
@@ -136,7 +145,7 @@ def _sudo_checks(username):
     return [[SUDO, "-n", "-l", "-U", username, *sample] for sample in samples]
 
 
-def activate_services(*, username, confirmation, listen_address="127.0.0.1",
+def activate_services(*, username, expected_unit_content, confirmation, listen_address="127.0.0.1",
                       systemd_dir=validators.SYSTEMD_UNIT_DIR,
                       sudoers_candidate_dir=validators.SUDOERS_CANDIDATE_DIR,
                       sudoers_live_dir="/etc/sudoers.d",

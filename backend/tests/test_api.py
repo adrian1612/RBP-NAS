@@ -294,6 +294,27 @@ def test_samba_helper_is_valid_python_and_uses_validation_and_reload():
     assert '"mkfs"' not in source
 
 
+def test_samba_helper_reports_underlying_command_failure():
+    import importlib.machinery
+    import importlib.util
+    from pathlib import Path
+    import subprocess
+
+    helper = Path(__file__).resolve().parents[1] / "helpers" / "rbp-nas-samba"
+    loader = importlib.machinery.SourceFileLoader("rbp_nas_samba_error_test", str(helper))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+
+    failure = subprocess.CalledProcessError(
+        1, ["testparm", "-s", "/etc/samba/candidate.conf"],
+        stderr="ERROR: invalid Samba configuration",
+    )
+    assert module.failure_detail(failure) == "ERROR: invalid Samba configuration"
+    timeout = subprocess.TimeoutExpired(["smbcontrol", "all", "reload-config"], 20)
+    assert module.failure_detail(timeout) == "smbcontrol timed out."
+
+
 def test_samba_helper_adds_and_removes_only_its_managed_block(tmp_path, monkeypatch, capsys):
     import importlib.machinery
     import importlib.util

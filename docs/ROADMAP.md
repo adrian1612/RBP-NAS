@@ -44,17 +44,20 @@ Implemented foundation (metadata-only):
 
 - Added a separate schema-versioned logical role registry; existing drive registration records are not rewritten.
 - Added validated role IDs, display names, filesystem UUID references, and relative dataset paths. A drive may back multiple roles.
-- Selected the stable service path convention `/mnt/rbp-nas/roles/<role-id>` without creating those mountpoints or changing current mount behavior.
+- Selected the stable service path convention `/mnt/rbp-nas/roles/<role-id>`; existing registered-drive paths remain unchanged.
 - Added authenticated `GET /api/roles` and CSRF-protected `POST /api/roles`; creation requires an existing registered drive.
-- Role listing reports connected/registered state and current mountpoints. The API now verifies backing mount identity using host mountinfo major:minor plus the block inventory and checks that the dataset exists beneath the mounted filesystem. The stable role service path remains inactive.
-- Added registry and API regression tests for path traversal, symlinks, duplicate IDs/names, missing registrations, authentication, CSRF, and metadata-only behavior.
-- Added root-owned helper operations for explicit role bind-mount and normal unmount, with UUID/filesystem/removable/kernel-device checks, dataset containment checks, symlink/non-empty-target refusal, post-mount identity verification, and mode-000 unmounted targets. Restricted sudo policy and activation authorization checks include both operations.
+- Added authenticated, CSRF-protected `POST /api/roles/<role-id>/mount` and `/unmount` endpoints backed by the fixed privileged helper.
+- Role listing reconciles original backing mount and stable role target independently using host mountinfo and block inventory. It reports the target mounted only when exactly one mount record exists at the exact role path with the expected major:minor identity.
+- Added safe handling for active bind targets in block inventory so the role bind mount does not make the original backing mount ambiguous.
+- Normal role unmount does not require the backing drive to remain discoverable; it requires an exact block-backed mountpoint and uses normal `umount` only. This allows cleanup after drive loss without force/lazy unmount.
+- Added API/helper regression coverage for authentication, CSRF, verified activation, idempotency, wrong-target refusal, missing backing, and cleanup after backing-drive disappearance.
+- Role mount verification is deliberately not service enablement: `service_path_ready` and `service_consumption_enabled` remain false.
 
 Still required:
 
-- Web API integration, durable role-state reconciliation, service dependency records, and verified service gating around the new helper operations. The helper exists but is not yet exposed or used by services.
+- Durable service dependency records and verified service gating around the mounted role paths; no service adapter may consume them yet.
 - Role remapping/replacement with explicit preview, backup, and rollback.
-- Exact stable role-target activation, unmount protection, and service gating based on verified mount identity.
+- Service-specific missing/stale-drive write protection and dependency-aware unmount blocking.
 - Service dependency records and missing/stale-drive write protection.
 - Versioned registry migration and backup/restore integration.
 - Hardware validation using spare media before any existing live drive is adopted.

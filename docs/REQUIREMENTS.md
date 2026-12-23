@@ -160,6 +160,8 @@ Formatting, partitioning, filesystem repair, RAID, LVM, ZFS, encryption manageme
 - `POST /api/registrations`: authenticated, CSRF-protected metadata-only registration.
 - `POST /api/storage/mount` and `/api/storage/unmount`: authenticated, CSRF-protected storage actions through the restricted helper.
 - `POST /api/shares/enable` and `/api/shares/disable`: authenticated, CSRF-protected managed Samba share actions.
+- `GET /api/roles`: authenticated logical role metadata, backing verification, and exact stable-target mount state.
+- `POST /api/roles/<role-id>/mount` and `/unmount`: authenticated, CSRF-protected role mount lifecycle operations through the restricted storage helper. A successful mount proves only the mount itself; it does not enable dependent services.
 - `GET /api/registrations` includes each registration's generated share name and enabled state.
 
 ## 7. Test requirements

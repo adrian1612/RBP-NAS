@@ -208,3 +208,14 @@ The backend has a separate schema-versioned dependency registry. A record binds 
 Role listing exposes active dependency metadata. Before invoking the privileged role-unmount helper, the API reads the registry and returns HTTP 409 if any active dependency remains. A missing, malformed, symlinked, or unsupported registry is an error and fails closed; it is never treated as an empty dependency list.
 
 This is a metadata and unmount-safety foundation only. It does not stop, pause, or gate a service and does not prove that a service has released open files or stopped writing. Service-specific lifecycle adapters, verified process/service state, and missing-drive write protection remain mandatory before any consumer may use a role path. Existing Samba, Syncthing, and PiGallery2 configuration is not changed by this milestone.
+
+
+## 5.2. Syncthing read-only discovery foundation
+
+The initial Syncthing adapter is deliberately read-only. The backend accepts only an administrator-configured config file path, verifies that the file is regular, non-symlinked, bounded in size, and owned by the RBP-NAS service account, then parses folder ID, label, path, type, and the configured paused flag. The API never returns the GUI API key or other configuration secrets.
+
+A candidate role mapping is reported only when the folder path is an absolute, lexically safe descendant of exactly one stable role path. Existing folders on legacy paths remain unmapped. Discovery does not create dependency records, modify config, pause folders, restart Syncthing, or enable role consumption.
+
+Syncthing's documented REST API key protects authenticated endpoints. The documented system pause operation pauses a device or all devices, not a single folder. The granular config API exposes per-folder configuration operations; however, setting a folder's `paused` flag is not treated as proof that outstanding writes have drained or that filesystem handles are released. The lifecycle adapter remains disabled until exact-version behavior, runtime status, write quiescence, service startup gating, and missing-drive failure behavior are independently verified.
+
+Configuration paths must be discovered using the running service account and its actual command-line options. Syncthing changed its default Unix configuration directory in version 1.27, so hard-coded legacy paths are not acceptable. See [Syncthing configuration paths](https://docs.syncthing.net/users/config) and [REST API documentation](https://docs.syncthing.net/dev/rest.html).

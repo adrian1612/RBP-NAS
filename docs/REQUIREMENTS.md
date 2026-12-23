@@ -10,7 +10,7 @@
 - Preserve existing data and services: drives, Samba shares, Syncthing identities/folders, PiGallery2 libraries, and Tailscale enrollment.
 - Treat the web dashboard as the control plane; the integrated services remain responsible for their own data and protocol behavior.
 - Separate physical drive UUIDs from stable logical storage roles and service-facing dataset paths.
-- Keep missing or stale storage unavailable; never let a dependent service write into an empty mountpoint on the Pi root filesystem.
+- Keep missing or stale storage unavailable; never let a dependent service write into an empty mountpoint on the Pi root filesystem. Mode-000 target permissions are defense in depth only; root-run services require explicit dependency-aware service gating.
 - The target platform includes Samba, Syncthing, Tailscale, and PiGallery2 integrations, but documentation must distinguish planned integrations from implemented code.
 - Provide a repeatable, idempotent installer and safe upgrade/recovery path as later product milestones.
 - No Docker, heavyweight admin suite, or unnecessary database by default.

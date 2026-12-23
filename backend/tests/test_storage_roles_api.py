@@ -139,7 +139,7 @@ def test_role_mount_api_activates_only_verified_backing_and_reports_live_state(t
     backing = tmp_path / "backing"
     (backing / "Photos").mkdir(parents=True)
     mountinfo_path = tmp_path / "mountinfo"
-    mountinfo_path.write_text(_mountinfo_line(40, "8:17", backing) + "\\n", encoding="utf-8")
+    mountinfo_path.write_text(_mountinfo_line(40, "8:17", backing) + "\n", encoding="utf-8")
     state = dict(USB)
     role_path = "/mnt/rbp-nas/roles/family-photos"
     calls = []
@@ -156,7 +156,7 @@ def test_role_mount_api_activates_only_verified_backing_and_reports_live_state(t
         else:
             lines = [line for line in lines if f" {role_path} " not in line]
             state["mountpoints"] = [str(backing)]
-        mountinfo_path.write_text("\\n".join(lines) + "\\n", encoding="utf-8")
+        mountinfo_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
     app = create_app(
         drive_provider=provider,
@@ -222,18 +222,18 @@ def test_role_unmount_api_allows_cleanup_after_backing_drive_disappears(tmp_path
     mountinfo_path = tmp_path / "mountinfo"
     role_path = "/mnt/rbp-nas/roles/family-photos"
     mountinfo_path.write_text(
-        _mountinfo_line(40, "8:17", backing) + "\\n" + _mountinfo_line(41, "8:17", role_path) + "\\n",
+        _mountinfo_line(40, "8:17", backing) + "\n" + _mountinfo_line(41, "8:17", role_path) + "\n",
         encoding="utf-8",
     )
     connected = {"value": True}
     calls = []
 
     def provider():
-        return [dict(USB, status="mounted", mountpoints=[str(backing), role_path])] if connected["value"] else []
+        return [dict(USB)] if connected["value"] else []
 
     def role_runner(operation, role_id, uuid, filesystem, dataset):
         calls.append(operation)
-        mountinfo_path.write_text(_mountinfo_line(40, "8:17", backing) + "\\n", encoding="utf-8")
+        mountinfo_path.write_text(_mountinfo_line(40, "8:17", backing) + "\n", encoding="utf-8")
 
     app = create_app(
         drive_provider=provider,

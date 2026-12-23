@@ -84,13 +84,13 @@ def test_role_unmount_uses_normal_umount_and_preserves_mode_zero_target(tmp_path
     target.chmod(0)
     mounted = {"value": True}
     monkeypatch.setattr(helper, "role_target", lambda role_id: target)
-    monkeypatch.setattr(helper, "role_backing", lambda uuid, filesystem, parts: (Path("/backing/Photos"), "8:17", "/dev/sdb1"))
 
     def host_run(command):
-        if command[0] == "findmnt" and "MAJ:MIN,SOURCE" in command:
-            return type("Result", (), {"stdout": "8:17 /dev/sdb1\n"})()
         if command[0] == "findmnt":
-            return type("Result", (), {"stdout": str(target) + "\n" if mounted["value"] else ""})()
+            if "--mountpoint" in command and "TARGET,MAJ:MIN" in command:
+                return type("Result", (), {"stdout": f"{target} 8:17\\n" if mounted["value"] else ""})()
+            if "--mountpoint" in command:
+                return type("Result", (), {"stdout": str(target) + "\\n" if mounted["value"] else ""})()
         if command[0] == "umount":
             assert command == ["umount", "--", str(target)]
             mounted["value"] = False
@@ -104,19 +104,40 @@ def test_role_unmount_uses_normal_umount_and_preserves_mode_zero_target(tmp_path
     assert capsys.readouterr().out.strip() == "unmounted"
 
 
-def test_role_unmount_refuses_wrong_device_identity(tmp_path, monkeypatch):
+def test_role_unmount_refuses_non_exact_mountpoint(tmp_path, monkeypatch):
     target = tmp_path / "family-photos"
     target.mkdir()
     target.chmod(0)
     monkeypatch.setattr(helper, "role_target", lambda role_id: target)
-    monkeypatch.setattr(helper, "role_backing", lambda uuid, filesystem, parts: (Path("/backing/Photos"), "8:17", "/dev/sdb1"))
     calls = []
 
     def host_run(command):
         calls.append(command)
-        return type("Result", (), {"stdout": "8:18 /dev/sdc1\n"})()
+        return type("Result", (), {"stdout": "/mnt/rbp-nas 8:17\\n"})()
 
     monkeypatch.setattr(helper, "host_run", host_run)
-    with pytest.raises(helper.Refusal, match="identity"):
+    with pytest.raises(helper.Refusal, match="exact block-backed mountpoint"):
         helper.role_unmount("family-photos", "EA7E8D247E8CEB21", "ntfs", "Photos")
     assert not any(command[0] == "umount" for command in calls)
+
+
+def test_role_unmount_does_not_require_backing_device_to_be_present(tmp_path, monkeypatch):
+    target = tmp_path / "family-photos"
+    target.mkdir()
+    target.chmod(0)
+    mounted = {"value": True}
+    monkeypatch.setattr(helper, "role_target", lambda role_id: target)
+
+    def host_run(command):
+        if command[0] == "findmnt" and "TARGET,MAJ:MIN" in command:
+            return type("Result", (), {"stdout": f"{target} 8:17\\n" if mounted["value"] else ""})()
+        if command[0] == "findmnt":
+            return type("Result", (), {"stdout": str(target) + "\\n" if mounted["value"] else ""})()
+        if command[0] == "umount":
+            mounted["value"] = False
+            return type("Result", (), {"stdout": ""})()
+        raise AssertionError(command)
+
+    monkeypatch.setattr(helper, "host_run", host_run)
+    helper.role_unmount("family-photos", "EA7E8D247E8CEB21", "ntfs", "Photos")
+    assert mounted["value"] is False

@@ -104,7 +104,7 @@ Run the relevant checks, then the complete available suite:
 - Installer and privileged-helper tests.
 - GitHub Actions CI.
 
-Mock operating-system commands and hardware in CI. Tests must not require root, physical disks, credentials, or a Raspberry Pi unless a separate hardware test is explicitly intended.
+Mock operating-system commands and hardware in CI. Tests must not require root, physical disks, credentials, or a Raspberry Pi unless a separate hardware test is explicitly intended. Do not assume CI can chown files or alter ownership; simulate foreign ownership through injected metadata/identity seams instead of privileged filesystem operations.
 
 For hardware-dependent behavior, distinguish automated test evidence from actual Pi validation.
 

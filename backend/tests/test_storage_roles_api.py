@@ -105,3 +105,153 @@ def test_invalid_role_payload_rejected(role_client, role_id, dataset):
         "role_id": role_id, "name": "Role", "uuid": "usb-uuid", "dataset": dataset,
     }, headers={"X-CSRF-Token": csrf})
     assert response.status_code == 400
+
+
+def _seed_role(client, csrf):
+    registered = client.post(
+        "/api/registrations", json={"uuid": "usb-uuid", "name": "Spare USB"},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert registered.status_code == 201
+    created = client.post(
+        "/api/roles",
+        json={"role_id": "family-photos", "name": "Family Photos", "uuid": "usb-uuid", "dataset": "Photos"},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert created.status_code == 201
+
+
+def _mountinfo_line(mount_id, major_minor, mountpoint):
+    escaped = str(mountpoint).replace(" ", "\\040")
+    return f"{mount_id} 25 {major_minor} / {escaped} rw,relatime - ntfs /dev/sdb1 rw"
+
+
+def test_role_mount_api_requires_authentication_and_csrf(tmp_path):
+    app = create_app(role_registry_path=tmp_path / "roles.json")
+    client = app.test_client()
+    assert client.post("/api/roles/family-photos/mount").status_code == 401
+
+    client, csrf = role_client
+    assert client.post("/api/roles/family-photos/mount").status_code == 403
+
+
+def test_role_mount_api_activates_only_verified_backing_and_reports_live_state(tmp_path):
+    backing = tmp_path / "backing"
+    (backing / "Photos").mkdir(parents=True)
+    mountinfo_path = tmp_path / "mountinfo"
+    mountinfo_path.write_text(_mountinfo_line(40, "8:17", backing) + "\\n", encoding="utf-8")
+    state = dict(USB)
+    role_path = "/mnt/rbp-nas/roles/family-photos"
+    calls = []
+
+    def provider():
+        return [dict(state)]
+
+    def role_runner(operation, role_id, uuid, filesystem, dataset):
+        calls.append(operation)
+        lines = mountinfo_path.read_text(encoding="utf-8").splitlines()
+        if operation == "role-mount":
+            lines.append(_mountinfo_line(41, "8:17", role_path))
+            state["mountpoints"] = [str(backing), role_path]
+        else:
+            lines = [line for line in lines if f" {role_path} " not in line]
+            state["mountpoints"] = [str(backing)]
+        mountinfo_path.write_text("\\n".join(lines) + "\\n", encoding="utf-8")
+
+    app = create_app(
+        drive_provider=provider,
+        registry_path=tmp_path / "registrations.json",
+        role_registry_path=tmp_path / "roles.json",
+        role_runner=role_runner,
+        config={
+            "TESTING": True, "NAS_ADMIN_PASSWORD": "test-password", "SECRET_KEY": "test-secret",
+            "NAS_MOUNTINFO_PATH": str(mountinfo_path),
+        },
+    )
+    client = app.test_client()
+    csrf = client.get("/api/session").get_json()["csrfToken"]
+    csrf = client.post("/api/login", json={"password": "test-password"},
+                       headers={"X-CSRF-Token": csrf}).get_json()["csrfToken"]
+    _seed_role(client, csrf)
+
+    state["status"] = "mounted"
+    state["mountpoints"] = [str(backing)]
+    mounted = client.post("/api/roles/family-photos/mount", headers={"X-CSRF-Token": csrf})
+    assert mounted.status_code == 200
+    assert mounted.get_json()["service_path_ready"] is True
+    assert mounted.get_json()["activation"] == "mounted-and-verified"
+    listed = client.get("/api/roles").get_json()["roles"][0]
+    assert listed["role_mount"]["verified"] is True
+    assert listed["backing_storage"]["service_path_ready"] is True
+    assert calls == ["role-mount"]
+
+    unmounted = client.post("/api/roles/family-photos/unmount", headers={"X-CSRF-Token": csrf})
+    assert unmounted.status_code == 200
+    assert unmounted.get_json()["service_path_ready"] is False
+    assert unmounted.get_json()["activation"] == "not-mounted"
+    assert calls == ["role-mount", "role-unmount"]
+
+
+def test_role_mount_api_refuses_unverified_backing_without_calling_helper(tmp_path):
+    calls = []
+    app = create_app(
+        drive_provider=lambda: [USB],
+        registry_path=tmp_path / "registrations.json",
+        role_registry_path=tmp_path / "roles.json",
+        role_runner=lambda *args: calls.append(args),
+        config={"TESTING": True, "NAS_ADMIN_PASSWORD": "test-password", "SECRET_KEY": "test-secret",
+                "NAS_MOUNTINFO_PATH": str(tmp_path / "missing-mountinfo")},
+    )
+    client = app.test_client()
+    csrf = client.get("/api/session").get_json()["csrfToken"]
+    csrf = client.post("/api/login", json={"password": "test-password"},
+                       headers={"X-CSRF-Token": csrf}).get_json()["csrfToken"]
+    _seed_role(client, csrf)
+    response = client.post("/api/roles/family-photos/mount", headers={"X-CSRF-Token": csrf})
+    assert response.status_code == 503
+    assert calls == []
+
+
+def test_role_unmount_api_allows_cleanup_after_backing_drive_disappears(tmp_path):
+    backing = tmp_path / "backing"
+    (backing / "Photos").mkdir(parents=True)
+    mountinfo_path = tmp_path / "mountinfo"
+    role_path = "/mnt/rbp-nas/roles/family-photos"
+    mountinfo_path.write_text(
+        _mountinfo_line(40, "8:17", backing) + "\\n" + _mountinfo_line(41, "8:17", role_path) + "\\n",
+        encoding="utf-8",
+    )
+    connected = {"value": False}
+    calls = []
+
+    def provider():
+        return [dict(USB, status="mounted", mountpoints=[str(backing), role_path])] if connected["value"] else []
+
+    def role_runner(operation, role_id, uuid, filesystem, dataset):
+        calls.append(operation)
+        mountinfo_path.write_text(_mountinfo_line(40, "8:17", backing) + "\\n", encoding="utf-8")
+
+    app = create_app(
+        drive_provider=provider,
+        registry_path=tmp_path / "registrations.json",
+        role_registry_path=tmp_path / "roles.json",
+        role_runner=role_runner,
+        config={"TESTING": True, "NAS_ADMIN_PASSWORD": "test-password", "SECRET_KEY": "test-secret",
+                "NAS_MOUNTINFO_PATH": str(mountinfo_path)},
+    )
+    client = app.test_client()
+    csrf = client.get("/api/session").get_json()["csrfToken"]
+    csrf = client.post("/api/login", json={"password": "test-password"},
+                       headers={"X-CSRF-Token": csrf}).get_json()["csrfToken"]
+    _seed_role(client, csrf)
+    from app.services.registry import DriveRegistry
+    DriveRegistry(tmp_path / "registrations.json").register(USB, "Spare USB")
+    from app.services.roles import StorageRoleRegistry
+    StorageRoleRegistry(tmp_path / "roles.json").create(
+        role_id="family-photos", name="Family Photos", uuid="usb-uuid", filesystem="ntfs", dataset="Photos"
+    )
+    response = client.post("/api/roles/family-photos/unmount", headers={"X-CSRF-Token": csrf})
+    assert response.status_code == 200
+    assert response.get_json()["activation"] == "not-mounted"
+    assert response.get_json()["service_path_ready"] is False
+    assert calls == ["role-unmount"]

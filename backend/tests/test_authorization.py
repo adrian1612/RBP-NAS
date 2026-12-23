@@ -21,6 +21,8 @@ def test_permission_profiles_are_immutable_and_unknown_roles_fail_closed():
     assert "storage.mount" in permissions_for_role("administrator")
     assert "storage.mount" in permissions_for_role("operator")
     assert "storage.mount" not in permissions_for_role("read-only")
+    assert "users.manage" not in permissions_for_role("operator")
+    assert "users.manage" in permissions_for_role("administrator")
     assert permissions_for_role("unknown") == frozenset()
     with pytest.raises(AttributeError):
         ROLE_PERMISSIONS["administrator"].add("arbitrary.root")
@@ -76,7 +78,7 @@ def test_authenticated_session_with_invalid_role_fails_closed(tmp_path):
     _, client = _client(tmp_path)
     with client.session_transaction() as state:
         state["authenticated"] = True
-        state["role"] = "root"
+        state["role"] = ["root"]
     response = client.get("/api/drives")
     assert response.status_code == 403
     assert response.get_json()["required_permission"] == "storage.read"

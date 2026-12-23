@@ -22,6 +22,11 @@ ROLE_PERMISSIONS = {
         "shares.manage",
         "integrations.read",
         "session.end",
+        "system.configure",
+        "users.manage",
+        "security.manage",
+        "software.manage",
+        "backup.restore",
     }),
     "operator": frozenset({
         "system.read",
@@ -54,7 +59,7 @@ def role_for_session():
         # only supported account: the NAS administrator.
         return "administrator"
     role = session.get("role")
-    return role if role in ROLE_PERMISSIONS else None
+    return role if isinstance(role, str) and role in ROLE_PERMISSIONS else None
 
 
 def permissions_for_role(role):

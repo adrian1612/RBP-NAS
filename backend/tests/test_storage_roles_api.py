@@ -250,7 +250,7 @@ def test_role_unmount_api_allows_cleanup_after_backing_drive_disappears(tmp_path
     _seed_role(client, csrf)
     connected["value"] = False
     response = client.post("/api/roles/family-photos/unmount", headers={"X-CSRF-Token": csrf})
-    assert response.status_code == 200
+    assert response.status_code == 200, response.get_json()
     assert response.get_json()["activation"] == "not-mounted"
     assert response.get_json()["service_path_ready"] is False
     assert calls == ["role-unmount"]

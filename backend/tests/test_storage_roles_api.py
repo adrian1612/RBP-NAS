@@ -295,3 +295,51 @@ def test_role_unmount_is_blocked_by_active_service_dependency(tmp_path):
     assert "active services" in response.get_json()["error"]
     assert response.get_json()["active_dependencies"][0]["target_id"] == "folder-family-photos"
     assert calls == []
+
+
+
+def test_syncthing_discovery_requires_authentication(tmp_path):
+    app = create_app(config={"TESTING": True}, role_registry_path=tmp_path / "roles.json")
+    assert app.test_client().get("/api/integrations/syncthing").status_code == 401
+
+
+def test_syncthing_discovery_reports_unconfigured_without_mutating_services(tmp_path):
+    app = create_app(
+        config={"TESTING": True, "NAS_ADMIN_PASSWORD": "test-password", "SECRET_KEY": "test-secret"},
+        role_registry_path=tmp_path / "roles.json",
+    )
+    client = app.test_client()
+    csrf = client.get("/api/session").get_json()["csrfToken"]
+    client.post("/api/login", json={"password": "test-password"}, headers={"X-CSRF-Token": csrf})
+    response = client.get("/api/integrations/syncthing")
+    assert response.status_code == 200
+    assert response.get_json()["status"] == "not-configured"
+    assert response.get_json()["service_control_enabled"] is False
+    assert response.get_json()["configuration_mutated"] is False
+
+
+def test_syncthing_discovery_api_returns_folder_metadata_only(tmp_path):
+    config_path = tmp_path / "syncthing.xml"
+    config_path.write_text(
+        '<configuration><folder id="family-photos" label="Family Photos" '
+        'path="/mnt/rbp-nas/roles/family-photos/Photos" type="sendreceive">'
+        '<paused>false</paused></folder><gui><apikey>secret-value</apikey></gui></configuration>',
+        encoding="utf-8",
+    )
+    config_path.chmod(0o600)
+    app = create_app(
+        config={"TESTING": True, "NAS_ADMIN_PASSWORD": "test-password", "SECRET_KEY": "test-secret",
+                "NAS_SYNCTHING_CONFIG_PATH": str(config_path)},
+        role_registry_path=tmp_path / "roles.json",
+    )
+    client = app.test_client()
+    csrf = client.get("/api/session").get_json()["csrfToken"]
+    csrf = client.post("/api/login", json={"password": "test-password"},
+                       headers={"X-CSRF-Token": csrf}).get_json()["csrfToken"]
+    response = client.get("/api/integrations/syncthing")
+    assert response.status_code == 200
+    folder = response.get_json()["folders"][0]
+    assert folder["folder_id"] == "family-photos"
+    assert folder["role_mapping_candidate"] is None
+    assert "secret-value" not in response.get_data(as_text=True)
+    assert response.get_json()["service_control_enabled"] is False

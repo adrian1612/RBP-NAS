@@ -13,7 +13,7 @@ The first public-ready release must have a tested hardware/OS compatibility matr
 Implemented on `main`:
 
 - Browser dashboard with login, session/CSRF protection, host metrics, read-only USB discovery, registration, and periodic inventory refresh.
-- Restricted storage helper for explicit mount and normal unmount.
+- Restricted storage helper for explicit mount and normal unmount; the API re-discovers the UUID and verifies the exact post-operation mount state before reporting success.
 - Restricted Samba helper for managed share enable/disable, candidate validation, backup/rollback, and scoped client disconnect before unmount.
 - Existing Samba shares are preserved outside the RBP-NAS managed block.
 - Regression tests cover helper failures, protected paths, stale FUSE `ENOTCONN`, SMB session release, and systemd network-family requirements.

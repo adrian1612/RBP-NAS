@@ -115,3 +115,14 @@ def test_xml_document_type_and_entity_declarations_are_rejected(tmp_path):
     <configuration><folder id="f1" label="&x;" path="/safe" /></configuration>""")
     with pytest.raises(SyncthingConfigError):
         inspect_syncthing_config(path, [ROLE])
+
+
+
+def test_relative_and_oversized_config_files_are_rejected(tmp_path, monkeypatch):
+    path = _write(tmp_path / "config.xml", "<configuration />")
+    with pytest.raises(SyncthingConfigError):
+        inspect_syncthing_config("relative/config.xml", [ROLE])
+
+    path.write_bytes(b"<configuration>" + b" " * (4 * 1024 * 1024) + b"</configuration>")
+    with pytest.raises(SyncthingConfigError):
+        inspect_syncthing_config(path, [ROLE])

@@ -81,7 +81,7 @@ def test_create_and_list_role_is_metadata_only(role_client, tmp_path):
     assert role["drive_connected"] is True
     assert role["drive_registered"] is True
     assert role["current_mountpoints"] == []
-    assert role["activation"] == "backing-verified-only"
+    assert role["activation"] == "not-mounted"
     assert role["backing_storage"]["verified"] is False
     assert role["backing_storage"]["status"] == "unmounted"
     assert role["backing_storage"]["service_path_ready"] is False

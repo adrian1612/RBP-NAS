@@ -52,18 +52,22 @@ def _role_match(folder_path, roles):
 def inspect_syncthing_config(path, roles):
     """Read a configured XML file without exposing secrets or changing it."""
     config_path = Path(path)
+    if not config_path.is_absolute():
+        raise SyncthingConfigError("Syncthing configuration path must be absolute.")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
     try:
-        info = config_path.lstat()
+        fd = os.open(config_path, flags)
     except OSError as exc:
-        raise SyncthingConfigError("Syncthing configuration file is unavailable.") from exc
-    if not stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode):
-        raise SyncthingConfigError("Syncthing configuration must be a regular, non-symlink file.")
-    if info.st_uid != os.geteuid():
-        raise SyncthingConfigError("Syncthing configuration must be owned by the RBP-NAS service account.")
-    if info.st_size > MAX_CONFIG_BYTES:
-        raise SyncthingConfigError("Syncthing configuration exceeds the safe inspection size.")
+        raise SyncthingConfigError("Syncthing configuration file is unavailable or unsafe.") from exc
     try:
-        with config_path.open("rb") as handle:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise SyncthingConfigError("Syncthing configuration must be a regular file.")
+        if info.st_uid != os.geteuid():
+            raise SyncthingConfigError("Syncthing configuration must be owned by the RBP-NAS service account.")
+        if info.st_size > MAX_CONFIG_BYTES:
+            raise SyncthingConfigError("Syncthing configuration exceeds the safe inspection size.")
+        with os.fdopen(fd, "rb", closefd=False) as handle:
             raw = handle.read(MAX_CONFIG_BYTES + 1)
         if len(raw) > MAX_CONFIG_BYTES:
             raise SyncthingConfigError("Syncthing configuration exceeds the safe inspection size.")
@@ -74,6 +78,8 @@ def inspect_syncthing_config(path, roles):
         raise
     except (OSError, ET.ParseError, ValueError) as exc:
         raise SyncthingConfigError("Syncthing configuration is unreadable or malformed.") from exc
+    finally:
+        os.close(fd)
 
     if root.tag != "configuration":
         raise SyncthingConfigError("Syncthing configuration has an unexpected root element.")

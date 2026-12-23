@@ -56,6 +56,23 @@ Do not spend time polishing the current development Pi at the expense of reusabl
 
 If a proposed change conflicts with a requirement or guardrail, stop and resolve the conflict before implementation. Do not weaken a safety rule just to make a test pass.
 
+## Privilege and authorization engineering guardrails
+
+RBP-NAS is intended to be a commercial-quality NAS product. Treat privilege management as a core cross-cutting requirement for every feature that changes host state.
+
+- Read the privilege, authorization, and privileged-operation requirements in `docs/REQUIREMENTS.md` and the request flow in `docs/ARCHITECTURE.md` before adding a privileged action.
+- Keep the web service unprivileged. Never solve a permission error by running Flask/Waitress as root or granting unrestricted sudo.
+- Authentication is not authorization. Every protected operation must declare a stable capability and the backend must enforce it. Hiding a button in React is usability only, never a security control.
+- Keep application-user permissions separate from Linux service-account identity and OS-level helper authorization. Do not claim multi-user RBAC until user lifecycle and role enforcement are implemented.
+- Privileged operations must be named, allowlisted, strictly parameterized, bounded by timeouts, and independently validated inside root-owned helpers. Never accept browser-provided commands, executable paths, arbitrary filesystem paths, UID/GID values, package lists, or raw configuration.
+- Use fixed executable paths and argument arrays; no shell interpolation. Root-controlled configuration is authoritative for service identity and allowed locations.
+- Sensitive changes require a target-specific preview and explicit confirmation. Revalidate the target and detect concurrent edits immediately before applying.
+- Back up configuration, validate candidates before activation, apply atomically where possible, and verify postconditions. Roll back safely on failure; retain recovery state and report incomplete rollback honestly.
+- Audit actor, capability, stable target identity, timestamps, outcome, and bounded diagnostics. Never log secrets or credential material.
+- Distinguish application authorization denial, sudo/helper authorization failure, helper validation refusal, host operation failure, rollback failure, and postcondition mismatch.
+- Persistent boot-mount configuration is separate from transient mount/unmount. Never edit `/etc/fstab` during discovery, registration, or ordinary mount operations. Any future boot-mount feature needs a preview, conflict detection, backup, validation, atomic application, verification, and recovery tests.
+- Never expand a helper's sudoers wildcard or allowlist merely to make a feature work; review the threat boundary and add focused helper tests first.
+
 ## Working method
 
 ### 1. Establish the actual state

@@ -126,7 +126,7 @@ def _mountinfo_line(mount_id, major_minor, mountpoint):
     return f"{mount_id} 25 {major_minor} / {escaped} rw,relatime - ntfs /dev/sdb1 rw"
 
 
-def test_role_mount_api_requires_authentication_and_csrf(tmp_path):
+def test_role_mount_api_requires_authentication_and_csrf(tmp_path, role_client):
     app = create_app(role_registry_path=tmp_path / "roles.json")
     client = app.test_client()
     assert client.post("/api/roles/family-photos/mount").status_code == 401
@@ -221,7 +221,7 @@ def test_role_unmount_api_allows_cleanup_after_backing_drive_disappears(tmp_path
         _mountinfo_line(40, "8:17", backing) + "\\n" + _mountinfo_line(41, "8:17", role_path) + "\\n",
         encoding="utf-8",
     )
-    connected = {"value": False}
+    connected = {"value": True}
     calls = []
 
     def provider():
@@ -244,12 +244,7 @@ def test_role_unmount_api_allows_cleanup_after_backing_drive_disappears(tmp_path
     csrf = client.post("/api/login", json={"password": "test-password"},
                        headers={"X-CSRF-Token": csrf}).get_json()["csrfToken"]
     _seed_role(client, csrf)
-    from app.services.registry import DriveRegistry
-    DriveRegistry(tmp_path / "registrations.json").register(USB, "Spare USB")
-    from app.services.roles import StorageRoleRegistry
-    StorageRoleRegistry(tmp_path / "roles.json").create(
-        role_id="family-photos", name="Family Photos", uuid="usb-uuid", filesystem="ntfs", dataset="Photos"
-    )
+    connected["value"] = False
     response = client.post("/api/roles/family-photos/unmount", headers={"X-CSRF-Token": csrf})
     assert response.status_code == 200
     assert response.get_json()["activation"] == "not-mounted"

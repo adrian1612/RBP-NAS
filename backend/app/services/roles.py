@@ -88,7 +88,9 @@ class StorageRoleRegistry:
         # Validate persisted records too; never return unsafe paths or malformed IDs.
         for item in data["roles"]:
             try:
-                validate_role_id(item.get("role_id"))
+                role_id = validate_role_id(item.get("role_id"))
+                if item.get("service_path") != f"/mnt/rbp-nas/roles/{role_id}":
+                    raise RoleValidationError("Persisted logical role service path does not match its role ID.")
                 validate_friendly_name(item.get("name"))
                 validate_role_uuid(item.get("uuid"))
                 validate_dataset_path(item.get("dataset", ""))

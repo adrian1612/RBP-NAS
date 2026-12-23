@@ -168,3 +168,11 @@ Preserve existing configuration, library identity, thumbnails, and metadata. Map
 ## Definition of product completion
 
 RBP-NAS is not complete merely because the dashboard runs on the development Pi. It is complete when another owner with a supported Raspberry Pi can follow the documented installation path, complete guided setup, safely adopt storage, use selected integrations, manage the NAS from the browser, upgrade it without losing configuration, and recover from common failures—while all documented acceptance criteria pass.
+
+
+### Service dependency guardrail
+
+- Service adapters, not browser clients, own dependency records. Each record must bind a logical role to a validated service type and its exact service-specific target identity.
+- Active dependency records block role unmount before any privileged helper is invoked. Registry errors fail closed.
+- Dependency metadata is not proof that a service has stopped or released storage. Never enable role-path consumption until service-specific gating, process release verification, missing-drive protection, and failure-injection regression tests exist.
+- Do not infer or migrate existing Samba shares, Syncthing folder IDs/paths, or PiGallery2 library roots without explicit discovery and owner-approved mapping.

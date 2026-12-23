@@ -14,6 +14,7 @@ from .services.drives import DriveDiscoveryError, discover_drives
 from .services.system import collect_system_metrics
 from .auth_store import AuthStoreError, create_password, is_configured, verify_password
 from .services.dependencies import DependencyRegistryError, ServiceDependencyRegistry
+from .services.syncthing import SyncthingConfigError, inspect_syncthing_config
 from .services.roles import (
     RoleConflict, RoleRegistryError, RoleValidationError, StorageRoleRegistry, parse_mountinfo, verify_role_backing,
 )
@@ -36,6 +37,7 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
         NAS_SAMBA_CONFIG=os.environ.get("NAS_SAMBA_CONFIG", "/etc/samba/smb.conf"),
         NAS_MOUNTINFO_PATH=os.environ.get("NAS_MOUNTINFO_PATH", "/proc/1/mountinfo"),
         NAS_DEPENDENCY_REGISTRY_PATH=os.environ.get("NAS_DEPENDENCY_REGISTRY_PATH"),
+        NAS_SYNCTHING_CONFIG_PATH=os.environ.get("NAS_SYNCTHING_CONFIG_PATH"),
         NAS_ADMIN_PASSWORD=os.environ.get("NAS_ADMIN_PASSWORD"),
         NAS_AUTH_FILE=os.environ.get("NAS_AUTH_FILE", str(Path(app.instance_path) / "auth.json")),
         SESSION_COOKIE_HTTPONLY=True,
@@ -352,6 +354,25 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
             return jsonify({"error": "Logical storage roles are temporarily unavailable."}), 503
         except DriveDiscoveryError:
             return jsonify({"error": "Drive discovery is temporarily unavailable."}), 503
+
+    @app.get("/api/integrations/syncthing")
+    @login_required
+    def syncthing_integration():
+        config_path = app.config.get("NAS_SYNCTHING_CONFIG_PATH")
+        if not config_path:
+            return jsonify({
+                "status": "not-configured",
+                "folders": [],
+                "service_control_enabled": False,
+                "configuration_mutated": False,
+                "message": "Set the Syncthing configuration path after confirming the actual service configuration location.",
+            })
+        try:
+            result = inspect_syncthing_config(config_path, role_registry.list())
+            return jsonify(result)
+        except (SyncthingConfigError, RoleRegistryError, OSError):
+            app.logger.exception("Syncthing configuration discovery failed")
+            return jsonify({"error": "Syncthing configuration is unavailable or unsafe to inspect."}), 503
 
     @app.post("/api/roles")
     @login_required

@@ -13,6 +13,7 @@ from werkzeug.utils import safe_join
 from .services.drives import DriveDiscoveryError, discover_drives
 from .services.system import collect_system_metrics
 from .auth_store import AuthStoreError, create_password, is_configured, verify_password
+from .authorization import permission_required, permissions_for_role, role_for_session
 from .services.dependencies import DependencyRegistryError, ServiceDependencyRegistry
 from .services.syncthing import SyncthingConfigError, inspect_syncthing_config
 from .services.roles import (
@@ -182,6 +183,7 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
 
     @app.get("/api/system")
     @login_required
+    @permission_required("system.read")
     def system_metrics():
         return jsonify(collect_system_metrics())
 
@@ -199,6 +201,7 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
     def establish_session():
         session.clear()
         session["authenticated"] = True
+        session["role"] = "administrator"
         session["csrf_token"] = secrets.token_urlsafe(32)
         session.permanent = True
         return jsonify({"authenticated": True, "csrfToken": session["csrf_token"]})
@@ -211,6 +214,8 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
             configured = True
         return jsonify({
             "authenticated": bool(session.get("authenticated")),
+            "role": role_for_session() if session.get("authenticated") else None,
+            "permissions": sorted(permissions_for_role(role_for_session())) if session.get("authenticated") else [],
             "setupRequired": not configured,
             "csrfToken": csrf_token(),
         })
@@ -261,12 +266,14 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
     @app.post("/api/logout")
     @login_required
     @csrf_required
+    @permission_required("session.end")
     def logout():
         session.clear()
         return jsonify({"authenticated": False})
 
     @app.get("/api/drives")
     @login_required
+    @permission_required("storage.read")
     def drives():
         try:
             return jsonify({"drives": provider()})
@@ -276,6 +283,7 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
 
     @app.get("/api/registrations")
     @login_required
+    @permission_required("storage.read")
     def registrations():
         try:
             sections = managed_share_sections()
@@ -293,6 +301,7 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
     @app.post("/api/registrations")
     @login_required
     @csrf_required
+    @permission_required("storage.register")
     def register_drive():
         payload = request.get_json(silent=True)
         if not isinstance(payload, dict):
@@ -327,6 +336,7 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
 
     @app.get("/api/roles")
     @login_required
+    @permission_required("storage.roles.read")
     def storage_roles():
         try:
             registrations_by_uuid = {item["uuid"]: item for item in registry.list()}
@@ -357,6 +367,7 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
 
     @app.get("/api/integrations/syncthing")
     @login_required
+    @permission_required("integrations.read")
     def syncthing_integration():
         config_path = app.config.get("NAS_SYNCTHING_CONFIG_PATH")
         if not config_path:
@@ -377,6 +388,7 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
     @app.post("/api/roles")
     @login_required
     @csrf_required
+    @permission_required("storage.roles.manage")
     def create_storage_role():
         payload = request.get_json(silent=True)
         if not isinstance(payload, dict):
@@ -473,12 +485,14 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
     @app.post("/api/roles/<role_id>/mount")
     @login_required
     @csrf_required
+    @permission_required("storage.mount")
     def mount_storage_role(role_id):
         return manage_role_mount("role-mount", role_id)
 
     @app.post("/api/roles/<role_id>/unmount")
     @login_required
     @csrf_required
+    @permission_required("storage.unmount")
     def unmount_storage_role(role_id):
         return manage_role_mount("role-unmount", role_id)
 
@@ -521,12 +535,14 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
     @app.post("/api/shares/enable")
     @login_required
     @csrf_required
+    @permission_required("shares.manage")
     def enable_share():
         return manage_share("add")
 
     @app.post("/api/shares/disable")
     @login_required
     @csrf_required
+    @permission_required("shares.manage")
     def disable_share():
         return manage_share("remove")
 
@@ -577,12 +593,14 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
     @app.post("/api/storage/mount")
     @login_required
     @csrf_required
+    @permission_required("storage.mount")
     def mount_storage():
         return manage_storage("mount")
 
     @app.post("/api/storage/unmount")
     @login_required
     @csrf_required
+    @permission_required("storage.unmount")
     def unmount_storage():
         return manage_storage("unmount")
 

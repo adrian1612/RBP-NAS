@@ -36,6 +36,32 @@ Required sequence:
 The installer must not automatically adopt, mount, format, or modify an attached drive. It must detect existing services and offer an explicit adoption path. PiGallery2 remains optional until its deployment model and resource budget are proven for each supported target.
 
 
+## Phase 0 — Privilege and authorization foundation
+
+**Goal:** establish a reusable commercial-NAS privilege boundary before expanding host-level controls or integrations.
+
+Required sequence:
+
+1. **Capability catalog:** define stable operation IDs, required permissions, parameter schemas, target identity resolution, preconditions, postconditions, timeouts, and exact helper operation mappings.
+2. **Backend authorization:** introduce a centralized permission-checking layer. Initially map the existing single administrator to the administrator capability set; do not imply multi-user RBAC until account management and role assignment exist. Every state-changing endpoint must declare its required capability.
+3. **Least-privilege OS policy:** audit the current sudoers grants and helpers. Replace broad wildcard grants with exact, reviewable operation boundaries where practical; helper-side validation remains mandatory. Keep the web service unprivileged.
+4. **Operation lifecycle and audit:** add durable operation records for pending/running/succeeded/failed/rollback-required states, with actor, operation ID, stable target, timestamps, outcome, and secret-redacted diagnostics. Handle interrupted operations and concurrent changes safely.
+5. **Preview and confirmation:** sensitive configuration operations must show the exact target and proposed change, then require a separate confirmation bound to that preview.
+6. **Persistent mount configuration:** design and implement boot-time mount management as its own capability. Discover existing fstab state, preview UUID-based changes, back up, validate, atomically apply, verify, and recover. Do not modify fstab through ordinary drive registration or mount actions.
+7. **UI permissions and diagnostics:** display only actions the signed-in user may request, but always enforce authorization server-side. Explain permission denial separately from missing sudo grants, helper validation, device conflicts, and failed verification.
+
+Release gate:
+- No privileged API path can invoke an unregistered helper operation.
+- Browser-supplied commands, arbitrary paths, account IDs, or raw configuration are never passed to root.
+- Unauthorized requests are rejected before helper invocation.
+- Helper argument tampering and stale previews are rejected.
+- Audit records contain no secrets and survive process restart.
+- Configuration failure and rollback failure are visible and recoverable.
+- CI covers authorization, helper allowlists, audit redaction, interrupted operations, and failure injection.
+- Hardware validation of boot-time mounting uses disposable configuration and spare media; never the existing Seagate data drive.
+
+The current single-admin authentication, CSRF protection, restricted storage/Samba helpers, and installer-generated helper-only sudoers policy are useful foundations, not completion of this phase.
+
 ## Phase 1 — Logical storage roles
 
 **Goal:** decouple service paths from physical drive names and UUIDs.

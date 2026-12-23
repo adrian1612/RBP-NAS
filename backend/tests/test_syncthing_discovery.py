@@ -66,6 +66,7 @@ def test_unmapped_existing_folders_are_not_assigned_to_a_role(tmp_path):
     "/mnt/rbp-nas/roles/family-photos/../other",
     "relative/path",
     "~/Sync",
+    "/mnt/rbp-nas/roles/family-photos//Photos",
 ])
 def test_role_mapping_requires_safe_absolute_path_and_component_boundary(tmp_path, folder_path):
     path = _write(tmp_path / "config.xml", f'<configuration><folder id="f1" path="{folder_path}" /></configuration>')
@@ -106,3 +107,11 @@ def test_symlinked_or_foreign_owned_config_is_rejected(tmp_path):
         os.chown(target, 0, -1)
         with pytest.raises(SyncthingConfigError):
             inspect_syncthing_config(target, [ROLE])
+
+
+
+def test_xml_document_type_and_entity_declarations_are_rejected(tmp_path):
+    path = _write(tmp_path / "config.xml", """<!DOCTYPE configuration [<!ENTITY x "expanded">]>
+    <configuration><folder id="f1" label="&x;" path="/safe" /></configuration>""")
+    with pytest.raises(SyncthingConfigError):
+        inspect_syncthing_config(path, [ROLE])

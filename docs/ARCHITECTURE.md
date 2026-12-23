@@ -164,6 +164,41 @@ RBP-NAS metadata and service configuration are not the same as user files.
 - The current Samba helper requires `AF_NETLINK` to be allowed by the RBP-NAS service sandbox for Samba interface discovery.
 - Service secrets are never passed through browser-visible API fields or written to logs.
 
+## 7.1. Privileged-operation and authorization architecture
+
+The privileged-operation boundary is a first-class subsystem shared by storage and integration controllers.
+
+Target request flow:
+
+1. The browser submits a named action with only user-selectable business parameters.
+2. Authentication identifies the NAS user; application authorization checks the required capability on the backend. Frontend visibility is never an authorization boundary.
+3. A controller loads trusted server-side metadata, resolves the target by stable identity, validates current preconditions, and creates an operation/audit record.
+4. For sensitive configuration changes, the API provides a preview bound to the exact target and proposed change. A separate confirmation must refer to that preview and be invalidated if the underlying configuration changes.
+5. The controller invokes one fixed root-owned helper operation through the installed least-privilege policy. The helper independently validates its exact arguments, trusted root-controlled configuration, target identity, and allowed operation.
+6. The helper backs up and validates configuration, applies the change transactionally where possible, and returns a bounded structured result.
+7. The controller independently verifies postconditions, finalizes the audit record, and reports success only when the host state matches the requested outcome.
+
+The application permission engine and OS privilege boundary solve different problems: a permitted NAS user may request an operation, but only a fixed helper may perform the corresponding host mutation. Neither layer replaces the other.
+
+A capability definition should bind:
+- Stable operation/capability ID and required application permission.
+- Controller handler and exact helper operation.
+- Strict parameter schema and server-side target resolution.
+- Preconditions, postconditions, timeout, and expected impact.
+- Preview/confirmation policy and expiry where applicable.
+- Backup, transaction, rollback, and interrupted-operation recovery behavior.
+- Structured, secret-redacted audit metadata and user-facing error classification.
+
+The web service must never accept a command string, executable, arbitrary filesystem path, UID/GID, package list, or raw configuration payload as a privileged request. Root helpers must not trust the web process to have validated arguments correctly. The installer owns publication and validation of the fixed sudoers allowlist; helper source and installed binaries remain root-owned and unwritable by the service account.
+
+The initial deployment supports one administrator identity. The architecture reserves an application-level role model for future administrator/operator/read-only accounts, but Linux service identity is not an application user and current authentication must not be described as multi-user RBAC.
+
+Persistent mount configuration is a separate capability from transient mount/unmount. A future boot-mount operation must preview the exact UUID-based configuration change, preserve unrelated fstab entries, detect conflicts and concurrent edits, back up and validate the candidate, apply atomically, and verify resulting mount behavior. No registration, discovery, or ordinary mount endpoint may edit fstab.
+
+Audit records should include actor, operation ID, stable target identity, start/end time, outcome, and bounded non-secret diagnostics. Secrets and credential material are excluded. The system must distinguish authorization, sudo/helper, validation, execution, rollback, and postcondition failures.
+
+**Current implementation boundary:** password-based single-administrator authentication and CSRF protection exist; storage and Samba use restricted helpers. A reusable capability registry, general permission engine, multi-user roles, unified operation/audit lifecycle, and fstab management are not yet implemented.
+
 ## 8. Installer and update model
 
 The installer is a separate host-level entry point. It should have four modes of work:

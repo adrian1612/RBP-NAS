@@ -13,7 +13,7 @@ from .services.drives import DriveDiscoveryError, discover_drives
 from .services.system import collect_system_metrics
 from .auth_store import AuthStoreError, create_password, is_configured, verify_password
 from .services.roles import (
-    RoleConflict, RoleRegistryError, RoleValidationError, StorageRoleRegistry, verify_role_backing,
+    RoleConflict, RoleRegistryError, RoleValidationError, StorageRoleRegistry, parse_mountinfo, verify_role_backing,
 )
 from .services.registry import (
     DriveRegistry,
@@ -23,7 +23,7 @@ from .services.registry import (
 )
 
 
-def create_app(drive_provider=None, registry_path=None, config=None, storage_runner=None, samba_runner=None, role_registry_path=None):
+def create_app(drive_provider=None, registry_path=None, config=None, storage_runner=None, samba_runner=None, role_registry_path=None, role_runner=None):
     app = Flask(__name__, static_folder=None)
     repository_root = Path(__file__).resolve().parents[2]
     app.config.update(
@@ -32,6 +32,7 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
         NAS_STORAGE_HELPER=os.environ.get("NAS_STORAGE_HELPER", "/usr/local/libexec/rbp-nas-storage"),
         NAS_SAMBA_HELPER=os.environ.get("NAS_SAMBA_HELPER", "/usr/local/libexec/rbp-nas-samba"),
         NAS_SAMBA_CONFIG=os.environ.get("NAS_SAMBA_CONFIG", "/etc/samba/smb.conf"),
+        NAS_MOUNTINFO_PATH=os.environ.get("NAS_MOUNTINFO_PATH", "/proc/1/mountinfo"),
         NAS_ADMIN_PASSWORD=os.environ.get("NAS_ADMIN_PASSWORD"),
         NAS_AUTH_FILE=os.environ.get("NAS_AUTH_FILE", str(Path(app.instance_path) / "auth.json")),
         SESSION_COOKIE_HTTPONLY=True,
@@ -65,6 +66,49 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
             ["sudo", "-n", app.config["NAS_SAMBA_HELPER"], operation, uuid, name],
             check=True, capture_output=True, text=True, timeout=75,
         )
+
+    def run_role_helper(operation, role):
+        arguments = (
+            operation, role["role_id"], role["uuid"],
+            role["filesystem"], role.get("dataset", ""),
+        )
+        if role_runner:
+            return role_runner(*arguments)
+        return subprocess.run(
+            ["sudo", "-n", app.config["NAS_STORAGE_HELPER"], *arguments],
+            check=True, capture_output=True, text=True, timeout=45,
+        )
+
+    def read_mountinfo():
+        with open(app.config["NAS_MOUNTINFO_PATH"], "r", encoding="utf-8") as handle:
+            return handle.read()
+
+    def role_mount_state(role, backing, mountinfo):
+        target = role.get("service_path")
+        if not isinstance(target, str) or not target.startswith("/mnt/rbp-nas/roles/"):
+            return {"status": "unsafe-target", "verified": False, "service_path_ready": False}
+        if not backing.get("verified"):
+            return {"status": "backing-unavailable", "verified": False, "service_path_ready": False}
+        records = [item for item in parse_mountinfo(mountinfo) if item["mountpoint"] == target]
+        if len(records) != 1:
+            return {
+                "status": "not-mounted" if not records else "ambiguous",
+                "verified": False, "service_path_ready": False,
+                "reason": "The stable role path is not mounted exactly once.",
+            }
+        record = records[0]
+        if record["major_minor"] != backing.get("major_minor"):
+            return {
+                "status": "identity-mismatch", "verified": False,
+                "service_path_ready": False,
+                "reason": "The stable role path is mounted from a different block device.",
+            }
+        return {
+            "status": "mounted-and-verified", "verified": True,
+            "service_path_ready": True, "mountpoint": target,
+            "major_minor": record["major_minor"],
+            "filesystem": record["filesystem"],
+        }
 
     def managed_share_sections():
         config_path = app.config["NAS_SAMBA_CONFIG"]
@@ -271,8 +315,7 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
         try:
             registrations_by_uuid = {item["uuid"]: item for item in registry.list()}
             current_drives = {item.get("uuid"): item for item in provider() if item.get("uuid")}
-            with open("/proc/1/mountinfo", "r", encoding="utf-8") as handle:
-                mountinfo = handle.read()
+            mountinfo = read_mountinfo()
             roles = []
             for item in role_registry.list():
                 drive = current_drives.get(item["uuid"])
@@ -283,10 +326,9 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
                 enriched["drive_name"] = registration.get("name") if registration else None
                 enriched["current_mountpoints"] = list(drive.get("mountpoints") or []) if drive else []
                 enriched["backing_storage"] = verify_role_backing(item, drive, mountinfo)
-                enriched["backing_storage"].setdefault("service_path_ready", False)
-                # This milestone verifies existing backing storage only. It does
-                # not create or activate the stable service path.
-                enriched["activation"] = "backing-verified-only"
+                enriched["role_mount"] = role_mount_state(item, enriched["backing_storage"], mountinfo)
+                enriched["backing_storage"]["service_path_ready"] = enriched["role_mount"]["service_path_ready"]
+                enriched["activation"] = enriched["role_mount"]["status"]
                 roles.append(enriched)
             return jsonify({"roles": roles})
         except (RoleRegistryError, RegistryError, KeyError, TypeError, OSError):
@@ -329,6 +371,71 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
         except (RoleRegistryError, RegistryError):
             app.logger.exception("Logical storage role creation failed")
             return jsonify({"error": "Unable to save this logical storage role."}), 503
+
+    def manage_role_mount(operation, role_id):
+        try:
+            role = next((item for item in role_registry.list() if item["role_id"] == role_id), None)
+            if role is None:
+                return jsonify({"error": "Logical storage role was not found."}), 404
+            registrations_by_uuid = {item["uuid"]: item for item in registry.list()}
+            if role["uuid"] not in registrations_by_uuid:
+                return jsonify({"error": "The role's backing drive is no longer registered."}), 409
+            drive = next((item for item in provider() if item.get("uuid") == role["uuid"]), None)
+            if drive is None:
+                return jsonify({"error": "The role's backing drive is not connected."}), 409
+            mountinfo = read_mountinfo()
+            backing = verify_role_backing(role, drive, mountinfo)
+            if operation == "role-mount" and not backing.get("verified"):
+                return jsonify({
+                    "error": "Backing storage is not verified; the logical role was not activated.",
+                    "backing_storage": backing,
+                }), 409
+            if operation == "role-unmount":
+                current = role_mount_state(role, backing, mountinfo)
+                if not current.get("verified"):
+                    return jsonify({"error": "The logical role is not mounted and verified."}), 409
+            run_role_helper(operation, role)
+            # Re-read kernel mount state after the privileged helper returns.
+            updated_mountinfo = read_mountinfo()
+            updated_drive = next((item for item in provider() if item.get("uuid") == role["uuid"]), None)
+            updated_backing = verify_role_backing(role, updated_drive, updated_mountinfo)
+            state = role_mount_state(role, updated_backing, updated_mountinfo)
+            if operation == "role-mount" and not state.get("verified"):
+                app.logger.error("Role helper returned success but kernel mount verification failed for %s", role_id)
+                return jsonify({"error": "The helper completed but the stable role mount could not be verified."}), 503
+            if operation == "role-unmount" and state.get("status") != "not-mounted":
+                app.logger.error("Role helper returned success but role remains mounted or ambiguous: %s", role_id)
+                return jsonify({"error": "The role mount could not be confirmed unmounted."}), 503
+            return jsonify({
+                "role_id": role_id,
+                "activation": state["status"],
+                "service_path_ready": bool(state.get("service_path_ready")),
+                "role_mount": state,
+            })
+        except (RoleRegistryError, RegistryError):
+            app.logger.exception("Logical role registry unavailable during mount operation")
+            return jsonify({"error": "Logical storage role metadata is unavailable."}), 503
+        except DriveDiscoveryError:
+            return jsonify({"error": "Drive discovery is temporarily unavailable."}), 503
+        except subprocess.CalledProcessError as exc:
+            detail = (exc.stderr or exc.stdout or "").strip()
+            app.logger.warning("Logical role helper refused %s: %s", operation, detail[:400])
+            return jsonify({"error": detail[:240] if detail else "Logical role storage operation was refused."}), 409
+        except (OSError, subprocess.SubprocessError, RoleValidationError):
+            app.logger.exception("Logical role storage helper failed")
+            return jsonify({"error": "Logical role storage operation failed; no success was confirmed."}), 503
+
+    @app.post("/api/roles/<role_id>/mount")
+    @login_required
+    @csrf_required
+    def mount_storage_role(role_id):
+        return manage_role_mount("role-mount", role_id)
+
+    @app.post("/api/roles/<role_id>/unmount")
+    @login_required
+    @csrf_required
+    def unmount_storage_role(role_id):
+        return manage_role_mount("role-unmount", role_id)
 
     def manage_share(operation):
         payload = request.get_json(silent=True)

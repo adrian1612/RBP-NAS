@@ -176,3 +176,13 @@ RBP-NAS is not complete merely because the dashboard runs on the development Pi.
 - Active dependency records block role unmount before any privileged helper is invoked. Registry errors fail closed.
 - Dependency metadata is not proof that a service has stopped or released storage. Never enable role-path consumption until service-specific gating, process release verification, missing-drive protection, and failure-injection regression tests exist.
 - Do not infer or migrate existing Samba shares, Syncthing folder IDs/paths, or PiGallery2 library roots without explicit discovery and owner-approved mapping.
+
+
+### Syncthing adapter guardrails
+
+- Begin with read-only inspection of an explicitly configured service-owned config file. Do not guess the path; Syncthing changed its default Unix config location in version 1.27.
+- Never return Syncthing API keys, device private keys, or unrelated configuration secrets.
+- Do not infer role mapping for legacy folder paths. Only report a candidate when an absolute safe path is beneath exactly one stable role path.
+- A folder's paused flag is not proof of drained writes or released handles. Do not unmount based on pause state alone.
+- Syncthing system pause is device/all-device scoped; do not use it to pause one storage folder or disrupt unrelated sync folders. Per-folder config mutation remains disabled until installed-version behavior and safe quiescence are proven.
+- Keep existing folder IDs, paths, folder types, devices, ignore rules, and peer relationships unchanged unless the owner explicitly approves a backed-up migration.

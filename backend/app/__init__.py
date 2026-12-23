@@ -392,7 +392,7 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
             if role["uuid"] not in registrations_by_uuid:
                 return jsonify({"error": "The role's backing drive is no longer registered."}), 409
             drive = next((item for item in provider() if item.get("uuid") == role["uuid"]), None)
-            if drive is None:
+            if operation == "role-mount" and drive is None:
                 return jsonify({"error": "The role's backing drive is not connected."}), 409
             mountinfo = read_mountinfo()
             backing = verify_role_backing(role, drive, mountinfo)

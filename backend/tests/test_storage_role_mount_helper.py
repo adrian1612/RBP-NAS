@@ -83,6 +83,7 @@ def test_role_unmount_uses_normal_umount_and_preserves_mode_zero_target(tmp_path
     target.mkdir()
     target.chmod(0)
     mounted = {"value": True}
+    monkeypatch.setattr(helper, "ROOT_UID", __import__("os").getuid())
     monkeypatch.setattr(helper, "role_target", lambda role_id: target)
 
     def host_run(command):
@@ -126,6 +127,7 @@ def test_role_unmount_does_not_require_backing_device_to_be_present(tmp_path, mo
     target.mkdir()
     target.chmod(0)
     mounted = {"value": True}
+    monkeypatch.setattr(helper, "ROOT_UID", __import__("os").getuid())
     monkeypatch.setattr(helper, "role_target", lambda role_id: target)
 
     def host_run(command):

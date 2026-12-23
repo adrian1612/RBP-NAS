@@ -266,3 +266,13 @@ The repository now contains read-only preflight, account/path preparation, check
 ### Service activation implementation status
 
 A separately confirmed root-only activation phase is now implemented in `installer/activation.py`. It publishes only the exact generated helper-only sudoers policy, checks the expected helper grants, sets the service bind address (loopback by default; optional specific private LAN or Tailscale address), reloads systemd, enables/starts the unit, and checks active state plus local API health. Activation changes use the durable transaction journal. On failure it attempts service stop/disable and systemd reload before reverting the runtime bind setting and newly published sudoers policy; if cleanup fails, it retains the journal and does not claim a successful rollback. The previously installed unit file is retained as an inactive artifact for retry. CI mocks all host commands; real Raspberry Pi/systemd/sudoers behavior remains unverified. Existing independent sudo privileges are not audited. Public/wildcard bind addresses are rejected.
+
+
+
+### Service dependency registry and unmount guard
+
+- RBP-NAS maintains a separate schema-versioned service dependency registry. Each record identifies a validated dependency ID, logical role ID, supported consumer type (`samba`, `syncthing`, or `pigallery2`), service-specific target identity (share name, Syncthing folder ID, or gallery library identity), and active/inactive state.
+- Dependency records are adapter-owned metadata. The browser API is read-only for dependency records; clients cannot create, deactivate, or delete a dependency to bypass storage safety.
+- Role listing reports active dependencies. A role unmount request must fail closed with HTTP 409 and identify the active dependencies before invoking the privileged helper.
+- Registry corruption, unsafe file type, invalid identity, or unsupported schema blocks role operations rather than being interpreted as an empty dependency list.
+- This registry and unmount guard do not themselves stop or gate services. No service adapter may consume a role path until its service-specific gating, missing-drive behavior, startup ordering, and failure recovery have regression coverage. Existing service configurations and mappings remain untouched.

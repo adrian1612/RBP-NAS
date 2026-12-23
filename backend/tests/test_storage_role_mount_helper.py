@@ -88,9 +88,9 @@ def test_role_unmount_uses_normal_umount_and_preserves_mode_zero_target(tmp_path
     def host_run(command):
         if command[0] == "findmnt":
             if "--mountpoint" in command and "TARGET,MAJ:MIN" in command:
-                return type("Result", (), {"stdout": f"{target} 8:17\\n" if mounted["value"] else ""})()
+                return type("Result", (), {"stdout": f"{target} 8:17\n" if mounted["value"] else ""})()
             if "--mountpoint" in command:
-                return type("Result", (), {"stdout": str(target) + "\\n" if mounted["value"] else ""})()
+                return type("Result", (), {"stdout": str(target) + "\n" if mounted["value"] else ""})()
         if command[0] == "umount":
             assert command == ["umount", "--", str(target)]
             mounted["value"] = False
@@ -113,7 +113,7 @@ def test_role_unmount_refuses_non_exact_mountpoint(tmp_path, monkeypatch):
 
     def host_run(command):
         calls.append(command)
-        return type("Result", (), {"stdout": "/mnt/rbp-nas 8:17\\n"})()
+        return type("Result", (), {"stdout": "/mnt/rbp-nas 8:17\n"})()
 
     monkeypatch.setattr(helper, "host_run", host_run)
     with pytest.raises(helper.Refusal, match="exact block-backed mountpoint"):
@@ -130,9 +130,9 @@ def test_role_unmount_does_not_require_backing_device_to_be_present(tmp_path, mo
 
     def host_run(command):
         if command[0] == "findmnt" and "TARGET,MAJ:MIN" in command:
-            return type("Result", (), {"stdout": f"{target} 8:17\\n" if mounted["value"] else ""})()
+            return type("Result", (), {"stdout": f"{target} 8:17\n" if mounted["value"] else ""})()
         if command[0] == "findmnt":
-            return type("Result", (), {"stdout": str(target) + "\\n" if mounted["value"] else ""})()
+            return type("Result", (), {"stdout": str(target) + "\n" if mounted["value"] else ""})()
         if command[0] == "umount":
             mounted["value"] = False
             return type("Result", (), {"stdout": ""})()

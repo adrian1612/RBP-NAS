@@ -90,6 +90,41 @@ The current Raspberry Pi 3 Model B is a development and resource-constrained tes
 - Run as an unprivileged service account selected from an existing Linux account (default `admin`); resolve its actual UID and primary GID rather than assuming 1000. The installer renders systemd `User=`/`Group=` values and writes the account name to root-owned host configuration consumed by privileged helpers.
 - The systemd address-family sandbox must allow `AF_NETLINK`; Samba uses it to discover host interfaces during configuration validation and reload. Privileged helpers inherit this restriction.
 
+### Privilege, authorization, and privileged operations
+
+RBP-NAS is a commercial-quality NAS control plane. Privilege management is a core platform requirement, not an implementation detail that may be added independently by each feature.
+
+The architecture must enforce separate layers:
+
+- **Web authentication:** establish the identity of the signed-in NAS user. Authentication alone must not imply permission for every future operation.
+- **Application authorization:** evaluate a named permission/capability for every protected read or state-changing operation. The UI may hide or disable unavailable actions for clarity, but the backend is authoritative and must reject unauthorized requests.
+- **Operating-system authorization:** the web process remains unprivileged. Only fixed, root-owned helpers or a separately reviewed host-level installer may perform privileged host changes. No arbitrary command, executable, path, UID/GID, package name, shell fragment, or configuration content may be supplied by the browser.
+- **Operation verification:** a zero exit status is not sufficient. Reconcile the actual resulting host state and report success only after verification.
+
+The initial single-owner release may expose an administrator-only permission profile. The authorization model must be extensible to multiple NAS users and roles (at minimum administrator, operator, and read-only) without treating a Linux service account or a sudo grant as a human user identity. Do not claim multi-user RBAC exists until user lifecycle, role assignment, API enforcement, UI behavior, and tests are implemented.
+
+Every privileged capability must have a documented contract containing: stable operation identifier; required application permission; allowed parameters and validation; exact helper operation; timeout; expected side effects; preconditions; postconditions; audit fields; backup/rollback behavior; and failure handling. The API must map requests to named capabilities, never construct arbitrary privileged commands.
+
+Sensitive operations must require explicit confirmation that summarizes the exact target and impact. High-risk configuration changes must provide a preview and a separate confirmation step. Confirmation is not a substitute for authorization or helper-side validation.
+
+Privileged operations must:
+- Fail closed if identity, permissions, device identity, configuration ownership, or current system state is uncertain.
+- Use fixed executable paths, argument arrays, bounded timeouts, and no shell.
+- Validate all inputs independently inside the privileged helper; never trust frontend validation.
+- Use root-controlled configuration and allowlists for service identity and permitted paths.
+- Back up existing configuration, validate a candidate before activation, apply atomically where possible, and roll back safely on failure.
+- Detect concurrent external edits and refuse to overwrite changes made after the preview/backup.
+- Record actor, operation ID, target identity (UUID or stable service identifier), timestamp, outcome, and bounded non-secret diagnostics in an audit trail.
+- Never record passwords, API keys, private keys, session cookies, or other secrets in audit logs or API responses.
+- Distinguish authorization denial, missing OS privilege, invalid configuration, device/service state conflicts, timeout, rollback failure, and postcondition verification failure in user-facing diagnostics.
+- Expose operation status and recovery guidance when an operation is interrupted; never report a rollback as successful unless it is verified.
+
+The installer must install and validate a fixed least-privilege sudoers policy. Sudo grants must be limited to named helper operations and must not grant general shell, editor, package-manager, systemctl, mount, or file-write access. Helpers must independently enforce exact argument counts, operation allowlists, trusted configuration, and target restrictions. Audit pre-existing broad sudo grants separately; do not silently assume the RBP-NAS policy removes other host privileges.
+
+Persistent mount configuration (including an optional boot-time mount setting backed by UUID-based configuration such as a carefully managed /etc/fstab entry) is a distinct privileged capability; it is **not implemented** by current registration or mount APIs. Its future workflow must discover and display existing mount configuration, preview the exact proposed change, detect UUID/mountpoint/options conflicts, obtain explicit administrator confirmation, create a protected backup, validate the candidate, apply atomically, and verify both configuration and boot/runtime behavior. It must preserve unrelated entries and support verified rollback. Never edit /etc/fstab as a side effect of drive registration, ordinary mount/unmount, or device discovery. Do not enable boot-time mounting if safe failure behavior for a missing drive has not been verified.
+
+The current implementation has password-based single-administrator authentication, CSRF protection, an unprivileged web service, and restricted storage/Samba helpers. It does **not** yet have a general application permission engine, multi-user RBAC, a unified privileged-operation registry/audit subsystem, or persistent mount configuration management. Documentation and UI must preserve this distinction.
+
 ### Drive registration — metadata only
 - Allow registration only for connected, removable, writable, unmounted partitions with a UUID and a supported filesystem (NTFS, exFAT, vfat, or ext4).
 - Assign a unique friendly name (1–32 safe characters) and store against filesystem UUID, never /dev/sdX.

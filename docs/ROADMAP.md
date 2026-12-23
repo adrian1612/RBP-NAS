@@ -222,3 +222,13 @@ Installer progress: read-only preflight, explicit Debian prerequisites, verified
 - Implemented: injected activation failures exercise rollback of the environment and sudoers policy. If service stop/disable cleanup fails, the transaction journal and partially activated policy/configuration are retained rather than claiming rollback succeeded.
 - Limitation: an installed systemd unit is retained as an inactive artifact after failed activation; independent pre-existing sudo rules for the selected account are not audited by this phase. No real-host systemd/sudo authorization or Raspberry Pi activation test has been run.
 - No Pi deployment or live service activation was performed.
+
+
+
+### Service dependency foundation update
+
+- Implemented: a separate schema-versioned dependency registry with validated consumer type, role ID, service-specific target identity, and active/inactive state.
+- Implemented: role listing reports active dependency records; role unmount refuses with HTTP 409 before helper invocation when any active dependency exists.
+- Implemented: regression coverage for registry validation/corruption and dependency-aware unmount refusal.
+- Not implemented: adapters that discover and record the existing Samba shares, Syncthing folders, or PiGallery2 libraries; safe stop/pause/release verification; service startup gating; missing-drive write protection; or role-path consumption.
+- Existing service configuration and data remain untouched. Do not enable service consumption until each adapter's lifecycle and failure-injection tests pass.

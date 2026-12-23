@@ -96,17 +96,16 @@ def test_invalid_syncthing_configuration_fails_closed(tmp_path, xml):
         inspect_syncthing_config(path, [ROLE])
 
 
-def test_symlinked_or_foreign_owned_config_is_rejected(tmp_path):
+def test_symlinked_or_foreign_owned_config_is_rejected(tmp_path, monkeypatch):
     target = _write(tmp_path / "target.xml", "<configuration />")
     link = tmp_path / "link.xml"
     link.symlink_to(target)
     with pytest.raises(SyncthingConfigError):
         inspect_syncthing_config(link, [ROLE])
 
-    if os.geteuid() != 0:
-        os.chown(target, 0, -1)
-        with pytest.raises(SyncthingConfigError):
-            inspect_syncthing_config(target, [ROLE])
+    monkeypatch.setattr("app.services.syncthing.os.geteuid", lambda: 0)
+    with pytest.raises(SyncthingConfigError):
+        inspect_syncthing_config(target, [ROLE])
 
 
 

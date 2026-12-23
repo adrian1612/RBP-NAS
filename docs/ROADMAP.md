@@ -232,3 +232,12 @@ Installer progress: read-only preflight, explicit Debian prerequisites, verified
 - Implemented: regression coverage for registry validation/corruption and dependency-aware unmount refusal.
 - Not implemented: adapters that discover and record the existing Samba shares, Syncthing folders, or PiGallery2 libraries; safe stop/pause/release verification; service startup gating; missing-drive write protection; or role-path consumption.
 - Existing service configuration and data remain untouched. Do not enable service consumption until each adapter's lifecycle and failure-injection tests pass.
+
+
+### Syncthing adapter — read-only discovery foundation
+
+- Implemented: authenticated read-only folder inventory from an explicitly configured Syncthing XML config path.
+- Implemented: strict file ownership/type/size checks; secret omission; folder identity/path/type/paused-state parsing; exact lexical candidate mapping to stable role paths; tests for malformed config, symlinks, legacy unmapped paths, and API secrecy.
+- Not implemented: automatic config-path discovery, REST API client/authentication, pause/resume operations, proof of write quiescence, dependency activation, systemd gating, missing-drive protection, or service startup ordering.
+- The installed service's real config path and command-line options must be established before enabling the adapter. Do not assume the pre-1.27 `~/.config/syncthing` default.
+- A paused folder flag is not a storage-release guarantee. Do not permit role unmount or enable role consumption based on that flag alone.

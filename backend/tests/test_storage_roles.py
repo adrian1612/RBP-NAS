@@ -87,7 +87,7 @@ def test_persisted_path_traversal_fails_closed(tmp_path):
     path = tmp_path / "roles.json"
     path.write_text(json.dumps({"schema_version": 1, "roles": [{
         "role_id": "photos", "name": "Photos", "uuid": "u1",
-        "filesystem": "ntfs", "dataset": "../etc",
+        "filesystem": "ntfs", "dataset": "../etc", "service_path": "/mnt/rbp-nas/roles/photos",
     }]}), encoding="utf-8")
     with pytest.raises(RoleRegistryError):
         StorageRoleRegistry(path).list()
@@ -107,3 +107,13 @@ def test_concurrent_role_creation_cannot_overwrite_another_role(tmp_path):
         results = list(pool.map(create, ["First Role", "Second Role"]))
     assert sorted(results) == ["conflict", "created"]
     assert len(registry.list()) == 1
+
+
+def test_persisted_role_service_path_must_match_validated_role_id(tmp_path):
+    path = tmp_path / "roles.json"
+    path.write_text(json.dumps({"schema_version": 1, "roles": [{
+        "role_id": "photos", "name": "Photos", "uuid": "u1",
+        "filesystem": "ntfs", "dataset": "", "service_path": "/mnt/rbp-nas/roles/../../etc",
+    }]}), encoding="utf-8")
+    with pytest.raises(RoleRegistryError, match="invalid record"):
+        StorageRoleRegistry(path).list()

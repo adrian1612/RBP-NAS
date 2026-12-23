@@ -87,8 +87,6 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
         target = role.get("service_path")
         if not isinstance(target, str) or not target.startswith("/mnt/rbp-nas/roles/"):
             return {"status": "unsafe-target", "verified": False, "service_path_ready": False}
-        if not backing.get("verified"):
-            return {"status": "backing-unavailable", "verified": False, "service_path_ready": False}
         records = [item for item in parse_mountinfo(mountinfo) if item["mountpoint"] == target]
         if len(records) != 1:
             return {
@@ -97,6 +95,14 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
                 "reason": "The stable role path is not mounted exactly once.",
             }
         record = records[0]
+        if not re.fullmatch(r"[0-9]+:[0-9]+", record["major_minor"]):
+            return {"status": "identity-unavailable", "verified": False, "service_path_ready": False}
+        if not backing.get("verified"):
+            return {
+                "status": "mounted-unverified-backing", "verified": False,
+                "service_path_ready": False,
+                "reason": "The role mount exists, but its backing filesystem cannot currently be verified.",
+            }
         if record["major_minor"] != backing.get("major_minor"):
             return {
                 "status": "identity-mismatch", "verified": False,
@@ -392,8 +398,8 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
                 }), 409
             if operation == "role-unmount":
                 current = role_mount_state(role, backing, mountinfo)
-                if not current.get("verified"):
-                    return jsonify({"error": "The logical role is not mounted and verified."}), 409
+                if current.get("status") not in {"mounted-and-verified", "mounted-unverified-backing"}:
+                    return jsonify({"error": "The logical role is not mounted at its exact stable path."}), 409
             run_role_helper(operation, role)
             # Re-read kernel mount state after the privileged helper returns.
             updated_mountinfo = read_mountinfo()

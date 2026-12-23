@@ -140,7 +140,7 @@ A role has an explicit dependency list. Before an unmount or replacement, RBP-NA
 | PiGallery2 | Yes, for media libraries | Do not scan or write to bare mountpoint; report library unavailable |
 | RBP-NAS dashboard | Registry/metadata only | Remain available and show degraded storage/service state |
 
-The exact Syncthing and PiGallery2 service-gating mechanisms must be proven with integration tests before being enabled by the installer. Avoid broad service restarts when only one dataset changes.
+The exact Syncthing and PiGallery2 service-gating mechanisms must be proven with integration tests before being enabled by the installer. Avoid broad service restarts when only one dataset changes. A mode-000 underlying directory blocks ordinary unprivileged writers but is not a sufficient guard for root-run services; service-specific systemd/API gating is mandatory before any adapter may consume a role path.
 
 ## 6. Configuration and data ownership
 

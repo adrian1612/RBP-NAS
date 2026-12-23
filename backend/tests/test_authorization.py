@@ -6,6 +6,7 @@ from app.authorization import ROLE_PERMISSIONS, permissions_for_role
 
 def _client(tmp_path):
     app = create_app(
+        drive_provider=lambda: [],
         registry_path=tmp_path / "registrations.json",
         role_registry_path=tmp_path / "roles.json",
         config={

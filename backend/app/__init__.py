@@ -412,7 +412,7 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
             updated_backing = verify_role_backing(role, updated_drive, updated_mountinfo)
             state = role_mount_state(role, updated_backing, updated_mountinfo)
             if operation == "role-mount" and not state.get("verified"):
-                app.logger.error("Role helper returned success but kernel mount verification failed for %s", role_id)
+                app.logger.error("Role helper returned success but kernel mount verification failed for %s: backing=%r role_mount=%r", role_id, updated_backing, state)
                 return jsonify({"error": "The helper completed but the stable role mount could not be verified."}), 503
             if operation == "role-unmount" and state.get("status") != "not-mounted":
                 app.logger.error("Role helper returned success but role remains mounted or ambiguous: %s", role_id)

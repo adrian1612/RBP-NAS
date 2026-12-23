@@ -20,7 +20,7 @@ MAX_CONFIG_BYTES = 4 * 1024 * 1024
 def _normalized_absolute_path(value):
     if not isinstance(value, str) or not value or "\x00" in value:
         return None
-    if not value.startswith("/") or value.startswith("//"):
+    if not value.startswith("/") or value.startswith("//") or "//" in value:
         return None
     path = PurePosixPath(value)
     if any(part in {".", ".."} for part in value.split("/")):
@@ -67,6 +67,8 @@ def inspect_syncthing_config(path, roles):
             raw = handle.read(MAX_CONFIG_BYTES + 1)
         if len(raw) > MAX_CONFIG_BYTES:
             raise SyncthingConfigError("Syncthing configuration exceeds the safe inspection size.")
+        if b"<!DOCTYPE" in raw.upper() or b"<!ENTITY" in raw.upper():
+            raise SyncthingConfigError("Syncthing configuration must not contain document type or entity declarations.")
         root = ET.fromstring(raw)
     except SyncthingConfigError:
         raise

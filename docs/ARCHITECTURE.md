@@ -198,3 +198,13 @@ Do not silently decide these while coding the installer:
 - PiGallery2 service deployment model and resource limits for a 1 GB Pi.
 - How Tailscale enrollment is initiated and how the user sees the authorization URL.
 - Which configuration and secrets are included in backup, and how backup encryption/restore is handled.
+
+
+
+## 5.1. Durable dependency records and unmount guard
+
+The backend has a separate schema-versioned dependency registry. A record binds a logical role to one service consumer and its service-specific target identity: Samba share name, Syncthing folder ID, or PiGallery2 library identity. Records have explicit active/inactive state and are owned by service adapters, not by browser requests.
+
+Role listing exposes active dependency metadata. Before invoking the privileged role-unmount helper, the API reads the registry and returns HTTP 409 if any active dependency remains. A missing, malformed, symlinked, or unsupported registry is an error and fails closed; it is never treated as an empty dependency list.
+
+This is a metadata and unmount-safety foundation only. It does not stop, pause, or gate a service and does not prove that a service has released open files or stopped writing. Service-specific lifecycle adapters, verified process/service state, and missing-drive write protection remain mandatory before any consumer may use a role path. Existing Samba, Syncthing, and PiGallery2 configuration is not changed by this milestone.

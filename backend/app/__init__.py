@@ -13,6 +13,7 @@ from werkzeug.utils import safe_join
 from .services.drives import DriveDiscoveryError, discover_drives
 from .services.system import collect_system_metrics
 from .auth_store import AuthStoreError, create_password, is_configured, verify_password
+from .services.dependencies import DependencyRegistryError, ServiceDependencyRegistry
 from .services.roles import (
     RoleConflict, RoleRegistryError, RoleValidationError, StorageRoleRegistry, parse_mountinfo, verify_role_backing,
 )
@@ -34,6 +35,7 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
         NAS_SAMBA_HELPER=os.environ.get("NAS_SAMBA_HELPER", "/usr/local/libexec/rbp-nas-samba"),
         NAS_SAMBA_CONFIG=os.environ.get("NAS_SAMBA_CONFIG", "/etc/samba/smb.conf"),
         NAS_MOUNTINFO_PATH=os.environ.get("NAS_MOUNTINFO_PATH", "/proc/1/mountinfo"),
+        NAS_DEPENDENCY_REGISTRY_PATH=os.environ.get("NAS_DEPENDENCY_REGISTRY_PATH"),
         NAS_ADMIN_PASSWORD=os.environ.get("NAS_ADMIN_PASSWORD"),
         NAS_AUTH_FILE=os.environ.get("NAS_AUTH_FILE", str(Path(app.instance_path) / "auth.json")),
         SESSION_COOKIE_HTTPONLY=True,
@@ -50,6 +52,7 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
     registry = DriveRegistry(configured_registry_path or os.path.join(app.instance_path, "registrations.json"))
     configured_role_registry_path = role_registry_path or os.environ.get("NAS_ROLE_REGISTRY_PATH")
     role_registry = StorageRoleRegistry(configured_role_registry_path or str(Path(configured_registry_path or os.path.join(app.instance_path, "registrations.json")).with_name("storage-roles.json")))
+    dependency_registry = ServiceDependencyRegistry(app.config["NAS_DEPENDENCY_REGISTRY_PATH"] or str(Path(configured_role_registry_path or str(Path(configured_registry_path or os.path.join(app.instance_path, "registrations.json")).with_name("storage-roles.json"))).with_name("service-dependencies.json")))
     allowed_filesystems = {"ntfs", "exfat", "vfat", "ext4"}
 
     def run_storage_helper(operation, uuid, filesystem, name):
@@ -338,11 +341,13 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
                 enriched["current_mountpoints"] = list(drive.get("mountpoints") or []) if drive else []
                 enriched["backing_storage"] = verify_role_backing(item, drive, mountinfo)
                 enriched["role_mount"] = role_mount_state(item, enriched["backing_storage"], mountinfo)
+                enriched["active_dependencies"] = dependency_registry.list(role_id=item["role_id"], active_only=True)
+                enriched["dependency_count"] = len(enriched["active_dependencies"])
                 enriched["backing_storage"]["service_path_ready"] = enriched["role_mount"]["service_path_ready"]
                 enriched["activation"] = enriched["role_mount"]["status"]
                 roles.append(enriched)
             return jsonify({"roles": roles})
-        except (RoleRegistryError, RegistryError, KeyError, TypeError, OSError):
+        except (RoleRegistryError, RegistryError, DependencyRegistryError, KeyError, TypeError, OSError):
             app.logger.exception("Logical storage role list failed")
             return jsonify({"error": "Logical storage roles are temporarily unavailable."}), 503
         except DriveDiscoveryError:
@@ -402,6 +407,12 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
                     "backing_storage": backing,
                 }), 409
             if operation == "role-unmount":
+                active_dependencies = dependency_registry.list(role_id=role_id, active_only=True)
+                if active_dependencies:
+                    return jsonify({
+                        "error": "This role is still used by active services. Disable or safely detach each dependency before unmounting.",
+                        "active_dependencies": active_dependencies,
+                    }), 409
                 current = role_mount_state(role, backing, mountinfo)
                 if current.get("status") not in {"mounted-and-verified", "mounted-unverified-backing"}:
                     return jsonify({"error": "The logical role is not mounted at its exact stable path."}), 409
@@ -425,8 +436,8 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
                 "service_consumption_enabled": False,
                 "role_mount": state,
             })
-        except (RoleRegistryError, RegistryError):
-            app.logger.exception("Logical role registry unavailable during mount operation")
+        except (RoleRegistryError, RegistryError, DependencyRegistryError):
+            app.logger.exception("Logical role or dependency registry unavailable during mount operation")
             return jsonify({"error": "Logical storage role metadata is unavailable."}), 503
         except DriveDiscoveryError:
             return jsonify({"error": "Drive discovery is temporarily unavailable."}), 503

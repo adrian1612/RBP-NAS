@@ -190,8 +190,6 @@ def test_mount_requires_registration_and_calls_restricted_helper(tmp_path):
 ])
 def test_storage_helper_success_without_verified_postcondition_is_not_success(tmp_path, operation, initial_state):
     current_drive = dict(USB)
-    if initial_state == "mounted":
-        current_drive.update(status="mounted", mountpoints=["/mnt/rbp-nas/Spare USB"])
     calls = []
     app = create_app(
         drive_provider=lambda: [dict(current_drive)],
@@ -206,6 +204,8 @@ def test_storage_helper_success_without_verified_postcondition_is_not_success(tm
                        headers={"X-CSRF-Token": csrf}).get_json()["csrfToken"]
     assert client.post("/api/registrations", json={"uuid": "usb-uuid", "name": "Spare USB"},
                        headers={"X-CSRF-Token": csrf}).status_code == 201
+    if initial_state == "mounted":
+        current_drive.update(status="mounted", mountpoints=["/mnt/rbp-nas/Spare USB"])
     response = client.post(f"/api/storage/{operation}", json={"uuid": "usb-uuid"},
                            headers={"X-CSRF-Token": csrf})
     assert response.status_code == 503
@@ -329,7 +329,10 @@ def test_unmount_disconnects_only_its_managed_samba_share_before_unmount(tmp_pat
     app = create_app(
         drive_provider=lambda: [current_drive],
         registry_path=tmp_path / "registry.json",
-        storage_runner=lambda *args: calls.append(("storage", *args)),
+        storage_runner=lambda *args: (
+            calls.append(("storage", *args)),
+            current_drive.update(status="unmounted", mountpoints=[]),
+        ),
         samba_runner=lambda *args: calls.append(("samba", *args)),
         config={"TESTING": True, "NAS_ADMIN_PASSWORD": "test-password", "SECRET_KEY": "test-secret",
                 "NAS_SAMBA_CONFIG": str(samba_config)},

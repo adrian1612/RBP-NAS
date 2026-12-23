@@ -574,9 +574,34 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
                 # Close only this drive's UUID-derived share before normal unmount.
                 run_samba_helper("disconnect", uuid, registration.get("name", ""))
             run_storage_helper(operation, uuid, filesystem, registration.get("name", ""))
+            # A helper exit status is not proof of the resulting kernel state.
+            # Re-discover by stable UUID and verify the exact managed mountpoint.
+            try:
+                updated_drive = next(
+                    (item for item in provider() if item.get("uuid") == uuid), None
+                )
+            except DriveDiscoveryError:
+                app.logger.exception("Storage helper completed but post-operation discovery failed for UUID %s", uuid)
+                return jsonify({
+                    "error": "The storage helper returned, but the resulting device state could not be verified. Refresh before retrying."
+                }), 503
+            expected_mountpoint = "/mnt/rbp-nas/" + registration.get("name", "")
+            verified = bool(updated_drive and updated_drive.get("filesystem") == filesystem)
+            if operation == "mount":
+                verified = verified and updated_drive.get("status") == "mounted" and updated_drive.get("mountpoints") == [expected_mountpoint]
+            else:
+                verified = verified and updated_drive.get("status") == "unmounted" and not updated_drive.get("mountpoints")
+            if not verified:
+                app.logger.error(
+                    "Storage helper returned success but postcondition failed for %s UUID %s: %r",
+                    operation, uuid, updated_drive,
+                )
+                return jsonify({
+                    "error": "The storage helper returned, but the requested storage state could not be verified. Refresh and inspect the drive before retrying."
+                }), 503
             return jsonify({
                 "status": "mounted" if operation == "mount" else "unmounted",
-                "message": "Drive mounted." if operation == "mount" else "Drive unmounted.",
+                "message": "Drive mounted and verified." if operation == "mount" else "Drive unmounted and verified.",
             })
         except DriveDiscoveryError:
             return jsonify({"error": "Drive discovery is temporarily unavailable."}), 503

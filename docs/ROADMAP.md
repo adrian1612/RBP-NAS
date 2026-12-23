@@ -60,7 +60,9 @@ Release gate:
 - CI covers authorization, helper allowlists, audit redaction, interrupted operations, and failure injection.
 - Hardware validation of boot-time mounting uses disposable configuration and spare media; never the existing Seagate data drive.
 
-The current single-admin authentication, CSRF protection, restricted storage/Samba helpers, and installer-generated helper-only sudoers policy are useful foundations, not completion of this phase.
+Implemented foundation: a centralized named-capability policy now protects authenticated read and state-changing API routes. The signed session exposes the current administrator role and its capabilities; unknown/malformed roles fail closed; read-only permissions are tested to block registration and helper invocation. Operator/read-only profiles are defined but cannot yet be assigned through account management. The current single-admin authentication, CSRF protection, restricted storage/Samba helpers, and installer-generated helper-only sudoers policy are useful foundations, not completion of this phase.
+
+Still required: durable operation/audit lifecycle, preview-bound confirmations, review/tightening of exact sudoers command grants, multi-user account and role management, and boot-time mount configuration.
 
 ## Phase 1 — Logical storage roles
 

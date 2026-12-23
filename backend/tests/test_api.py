@@ -158,10 +158,12 @@ def test_frontend_missing_returns_clear_error(tmp_path):
 
 def test_mount_requires_registration_and_calls_restricted_helper(tmp_path):
     calls = []
+    current_drive = dict(USB)
     def runner(*args):
         calls.append(args)
+        current_drive.update(status="mounted", mountpoints=["/mnt/rbp-nas/Spare USB"])
     app = create_app(
-        drive_provider=lambda: [USB], registry_path=tmp_path / "registry.json",
+        drive_provider=lambda: [dict(current_drive)], registry_path=tmp_path / "registry.json",
         storage_runner=runner,
         config={"TESTING": True, "NAS_ADMIN_PASSWORD": "test-password", "SECRET_KEY": "test-secret"},
     )
@@ -179,6 +181,36 @@ def test_mount_requires_registration_and_calls_restricted_helper(tmp_path):
     assert response.status_code == 200
     assert response.get_json()["status"] == "mounted"
     assert calls == [("mount", "usb-uuid", "ntfs", "Spare USB")]
+    assert response.get_json()["message"] == "Drive mounted and verified."
+
+
+@pytest.mark.parametrize("operation,initial_state", [
+    ("mount", "unmounted"),
+    ("unmount", "mounted"),
+])
+def test_storage_helper_success_without_verified_postcondition_is_not_success(tmp_path, operation, initial_state):
+    current_drive = dict(USB)
+    if initial_state == "mounted":
+        current_drive.update(status="mounted", mountpoints=["/mnt/rbp-nas/Spare USB"])
+    calls = []
+    app = create_app(
+        drive_provider=lambda: [dict(current_drive)],
+        registry_path=tmp_path / "registry.json",
+        storage_runner=lambda *args: calls.append(args),
+        samba_runner=lambda *args: None,
+        config={"TESTING": True, "NAS_ADMIN_PASSWORD": "test-password", "SECRET_KEY": "test-secret"},
+    )
+    client = app.test_client()
+    csrf = client.get("/api/session").get_json()["csrfToken"]
+    csrf = client.post("/api/login", json={"password": "test-password"},
+                       headers={"X-CSRF-Token": csrf}).get_json()["csrfToken"]
+    assert client.post("/api/registrations", json={"uuid": "usb-uuid", "name": "Spare USB"},
+                       headers={"X-CSRF-Token": csrf}).status_code == 201
+    response = client.post(f"/api/storage/{operation}", json={"uuid": "usb-uuid"},
+                           headers={"X-CSRF-Token": csrf})
+    assert response.status_code == 503
+    assert "could not be verified" in response.get_json()["error"]
+    assert calls == [(operation, "usb-uuid", "ntfs", "Spare USB")]
 
 
 def test_storage_action_requires_csrf(client):

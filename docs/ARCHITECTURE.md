@@ -164,6 +164,35 @@ RBP-NAS metadata and service configuration are not the same as user files.
 - The current Samba helper requires `AF_NETLINK` to be allowed by the RBP-NAS service sandbox for Samba interface discovery.
 - Service secrets are never passed through browser-visible API fields or written to logs.
 
+## 7.2. OpenMediaVault reference principles
+
+OpenMediaVault (OMV) is an open-source Debian NAS project with a similar browser-managed storage and service objective. Its official documentation and source are useful design references, but RBP-NAS requirements and safety rules remain authoritative. Reference the upstream documentation when designing storage, user/share permissions, service configuration, diagnostics, and extension points.
+
+Patterns worth adapting:
+
+- **Central storage identity:** OMV gives filesystems and shared folders stable internal identities; services refer to shared-folder UUIDs rather than reconstructing paths independently. RBP-NAS follows the same principle with filesystem UUIDs and stable logical role IDs. Service adapters should resolve trusted server-side role references to paths.
+- **Shared-folder abstraction:** one logical dataset can be selected by multiple services. RBP-NAS should preserve this model while keeping physical drive identity, logical role identity, and service-specific target identity distinct.
+- **Dependency-aware lifecycle:** OMV prevents unmount/removal when a shared folder is still referenced by a configured service. RBP-NAS should go further with explicit durable dependency records and verified service quiescence/release before unmount.
+- **Layered permissions:** OMV distinguishes service-level user/share privileges from underlying POSIX filesystem permissions and ACLs. RBP-NAS must likewise avoid conflating NAS UI authorization, Samba share access, and Linux filesystem ownership/ACLs.
+- **Managed configuration:** OMV treats several host configuration files as generated/managed state and warns against hand-editing them. RBP-NAS should use explicit desired configuration, previews, backups, validation, transactional application, and drift detection rather than ad-hoc text edits.
+- **Modular service integration:** OMV exposes optional capabilities through plugins. RBP-NAS should keep integrations behind narrow adapters and optional feature boundaries, without adding heavyweight dependencies to the core Raspberry Pi runtime.
+- **Operational diagnostics:** expose service health, logs, and actionable failures in the UI, while keeping secret material out of diagnostics.
+
+Important differences and cautions:
+
+- OMV's filesystem adoption documentation recommends removing existing non-root filesystem entries from `/etc/fstab` and remounting through OMV for its own database to own those volumes. RBP-NAS must **not** adopt this migration policy for existing installations. Existing drives and mount entries must be discovered and preserved; migration is explicit, optional, reversible, and tested on spare media.
+- OMV's shared-folder documentation notes limitations in identifying which configured service holds a folder reference. RBP-NAS's dependency registry and service-specific adapters are intended to provide explicit consumer identity instead.
+- OMV's user/share privileges do not replace POSIX permissions or ACLs. RBP-NAS must explain and enforce each layer separately.
+- OMV's configuration-generation model should not be copied as direct file replacement without its full validation and recovery semantics.
+
+Primary upstream references:
+- [OMV architecture and configuration flow](https://docs.openmediavault.org/en/stable/development/howitworks.html)
+- [OMV filesystem management](https://docs.openmediavault.org/en/stable/administration/storage/filesystems.html)
+- [OMV shared folders, permissions, and service references](https://docs.openmediavault.org/en/stable/administration/storage/sharedfolders.html)
+- [OMV configuration files and generated-state warning](https://docs.openmediavault.org/en/latest/various/files.html)
+- [OMV user and group management](https://docs.openmediavault.org/en/stable/administration/users.html)
+- [OMV feature and plugin model](https://docs.openmediavault.org/en/stable/features.html)
+
 ## 7.1. Privileged-operation and authorization architecture
 
 The privileged-operation boundary is a first-class subsystem shared by storage and integration controllers.

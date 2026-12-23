@@ -226,7 +226,7 @@ Persistent mount configuration is a separate capability from transient mount/unm
 
 Audit records should include actor, operation ID, stable target identity, start/end time, outcome, and bounded non-secret diagnostics. Secrets and credential material are excluded. The system must distinguish authorization, sudo/helper, validation, execution, rollback, and postcondition failures.
 
-**Current implementation boundary:** password-based single-administrator authentication and CSRF protection exist; protected API routes now use a centralized named-capability policy, and storage/Samba use restricted helpers. The current administrator receives the full operational capability set; operator and read-only profiles are defined but are not assignable through account management. Durable operation/audit lifecycle, multi-user account/role management, and fstab management are not yet implemented.
+**Current implementation boundary:** password-based single-administrator authentication and CSRF protection exist; protected API routes use a centralized named-capability policy, and storage/Samba use restricted helpers. Drive mount/unmount re-discovers the filesystem by UUID and verifies the exact expected managed mountpoint after helper execution before reporting success. The current administrator receives the full operational capability set; operator and read-only profiles are defined but are not assignable through account management. Durable operation/audit lifecycle, preview-bound confirmations, multi-user account/role management, and fstab management are not yet implemented.
 
 ## 8. Installer and update model
 

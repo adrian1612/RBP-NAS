@@ -244,7 +244,14 @@ def verify_role_backing(role, drive, mountinfo, stat_func=None, realpath_func=No
         return {"status": "unverified", "verified": False, "reason": "Kernel device identity is unavailable."}
     records = [item for item in parse_mountinfo(mountinfo)
                if item["major_minor"] == major_minor]
-    drive_mountpoints = drive.get("mountpoints") or []
+    # A bind-mounted role path may also appear in lsblk inventory; it is not
+    # the original backing mount and must not make backing verification ambiguous.
+    role_target = role.get("service_path")
+    drive_mountpoints = [
+        point for point in (drive.get("mountpoints") or [])
+        if point != role_target and not (isinstance(point, str) and role_target
+                                         and point.startswith(role_target.rstrip("/") + "/"))
+    ]
     matches = [item for item in records
                if item["mountpoint"] in drive_mountpoints]
     if len(matches) != 1:
@@ -271,6 +278,7 @@ def verify_role_backing(role, drive, mountinfo, stat_func=None, realpath_func=No
         "mountpoint": mountpoint,
         "dataset_path": candidate,
         "filesystem": matches[0]["filesystem"],
+        "major_minor": major_minor,
         "service_path_ready": False,
         "reason": "Backing filesystem and dataset verified; stable role mount is not activated.",
     }

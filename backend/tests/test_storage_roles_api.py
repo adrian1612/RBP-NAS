@@ -1,6 +1,7 @@
 import pytest
 
 from app import create_app
+from app.services.dependencies import ServiceDependencyRegistry
 
 USB = {
     "name": "sdb1", "path": "/dev/sdb1", "size_bytes": 100000,
@@ -254,3 +255,43 @@ def test_role_unmount_api_allows_cleanup_after_backing_drive_disappears(tmp_path
     assert response.get_json()["activation"] == "not-mounted"
     assert response.get_json()["service_path_ready"] is False
     assert calls == ["role-unmount"]
+
+
+
+def test_role_unmount_is_blocked_by_active_service_dependency(tmp_path):
+    backing = tmp_path / "backing"
+    (backing / "Photos").mkdir(parents=True)
+    mountinfo_path = tmp_path / "mountinfo"
+    role_path = "/mnt/rbp-nas/roles/family-photos"
+    mountinfo_path.write_text(
+        _mountinfo_line(40, "8:17", backing) + "\\n" + _mountinfo_line(41, "8:17", role_path) + "\\n",
+        encoding="utf-8",
+    )
+    calls = []
+    app = create_app(
+        drive_provider=lambda: [dict(USB)],
+        registry_path=tmp_path / "registrations.json",
+        role_registry_path=tmp_path / "roles.json",
+        role_runner=lambda *args: calls.append(args),
+        config={"TESTING": True, "NAS_ADMIN_PASSWORD": "test-password", "SECRET_KEY": "test-secret",
+                "NAS_MOUNTINFO_PATH": str(mountinfo_path)},
+    )
+    client = app.test_client()
+    csrf = client.get("/api/session").get_json()["csrfToken"]
+    csrf = client.post("/api/login", json={"password": "test-password"},
+                       headers={"X-CSRF-Token": csrf}).get_json()["csrfToken"]
+    _seed_role(client, csrf)
+    ServiceDependencyRegistry(tmp_path / "service-dependencies.json").put(
+        dependency_id="syncthing:family-photos", role_id="family-photos",
+        service="syncthing", target_id="folder-family-photos",
+    )
+
+    listed = client.get("/api/roles").get_json()["roles"][0]
+    assert listed["dependency_count"] == 1
+    assert listed["active_dependencies"][0]["service"] == "syncthing"
+
+    response = client.post("/api/roles/family-photos/unmount", headers={"X-CSRF-Token": csrf})
+    assert response.status_code == 409
+    assert "active services" in response.get_json()["error"]
+    assert response.get_json()["active_dependencies"][0]["target_id"] == "folder-family-photos"
+    assert calls == []

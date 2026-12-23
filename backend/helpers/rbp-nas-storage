@@ -210,7 +210,8 @@ def role_backing(uuid, filesystem, parts):
     major_minor = part.get('maj:min')
     if not isinstance(major_minor, str) or not re.fullmatch(r'[0-9]+:[0-9]+', major_minor):
         raise Refusal('Backing kernel device identity is unavailable.')
-    points = [p for p in (part.get('mountpoints') or []) if p]
+    points = [p for p in (part.get('mountpoints') or [])
+              if p and p != str(ROLE_ROOT) and not p.startswith(str(ROLE_ROOT) + '/')]
     if len(points) != 1 or not points[0].startswith('/') or points[0] == '/':
         raise Refusal('Backing filesystem must have exactly one discovered mountpoint.')
     backing = Path(points[0])

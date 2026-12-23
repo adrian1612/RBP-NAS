@@ -276,3 +276,14 @@ A separately confirmed root-only activation phase is now implemented in `install
 - Role listing reports active dependencies. A role unmount request must fail closed with HTTP 409 and identify the active dependencies before invoking the privileged helper.
 - Registry corruption, unsafe file type, invalid identity, or unsupported schema blocks role operations rather than being interpreted as an empty dependency list.
 - This registry and unmount guard do not themselves stop or gate services. No service adapter may consume a role path until its service-specific gating, missing-drive behavior, startup ordering, and failure recovery have regression coverage. Existing service configurations and mappings remain untouched.
+
+
+### Syncthing discovery and lifecycle boundary
+
+- Syncthing discovery is read-only. It may inspect only an explicitly configured, regular, non-symlink configuration file owned by the RBP-NAS service account; it must not guess a configuration location or read configuration from arbitrary browser-supplied paths.
+- Folder inventory exposes only folder ID, label, path, folder type, paused flag, and a candidate logical-role match. API keys, device identities, private keys, and other configuration secrets must never be returned.
+- A folder is only a role-mapping candidate when its absolute configured path is lexically contained beneath exactly one stable role service path. Existing folders outside role paths remain unmapped; no folder ID, path, folder type, device sharing, or ignore rule is changed.
+- A configured `paused=true` flag is not proof that Syncthing has drained outstanding filesystem operations or released the folder. It must never alone authorize role unmount.
+- Syncthing's REST API uses an API key for authenticated endpoints. Its system pause endpoint pauses devices (or all devices), not one folder. The granular config API supports per-folder configuration updates, but RBP-NAS must first verify exact installed-version behavior and runtime state before using it for lifecycle gating.
+- No Syncthing folder lifecycle controls, config writes, service restarts, dependency activation, or role-path consumption are enabled by read-only discovery.
+- Upstream references: [Syncthing configuration and config paths](https://docs.syncthing.net/users/config), [REST API](https://docs.syncthing.net/dev/rest.html), [REST config endpoints](https://docs.syncthing.net/rest/config), and [folder types](https://docs.syncthing.net/users/foldertypes.html).

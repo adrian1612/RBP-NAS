@@ -73,6 +73,18 @@ RBP-NAS is intended to be a commercial-quality NAS product. Treat privilege mana
 - Persistent boot-mount configuration is separate from transient mount/unmount. Never edit `/etc/fstab` during discovery, registration, or ordinary mount operations. Any future boot-mount feature needs a preview, conflict detection, backup, validation, atomic application, verification, and recovery tests.
 - Never expand a helper's sudoers wildcard or allowlist merely to make a feature work; review the threat boundary and add focused helper tests first.
 
+## OpenMediaVault reference use
+
+OpenMediaVault is an approved open-source reference project because it solves a similar Debian NAS administration problem. Consult its current official documentation and source when designing storage identity, shared folders, service integration, permissions, configuration management, diagnostics, and plugin boundaries.
+
+- Treat OMV as a design reference, not as RBP-NAS's specification. The RBP-NAS DR, safety rules, and architecture remain authoritative.
+- Prefer transferable principles: stable filesystem/shared-folder identities, shared datasets consumed by multiple services, dependency-aware unmount protection, separate service-level and filesystem-level permissions, managed configuration, modular integrations, and actionable diagnostics.
+- Explicitly inspect OMV's documented limitations and migration assumptions before adopting a pattern.
+- Never copy OMV's recommendation to remove existing non-root filesystem entries from `/etc/fstab` as an adoption strategy for RBP-NAS. Preserve existing drive mounts and service configurations; migration must be explicit, previewed, reversible, and validated on spare media.
+- RBP-NAS should not inherit OMV's documented inability to identify which service holds a shared-folder reference; use the existing dependency registry and verified service adapters.
+- Do not copy generated configuration-file edits without implementing equivalent candidate validation, backups, atomic application, drift/conflict detection, postcondition verification, and recovery.
+- Record the relevant upstream documentation URLs and version assumptions in the architecture/integration documentation when an external behavior informs an implementation.
+
 ## Working method
 
 ### 1. Establish the actual state

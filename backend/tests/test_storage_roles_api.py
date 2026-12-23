@@ -178,11 +178,15 @@ def test_role_mount_api_activates_only_verified_backing_and_reports_live_state(t
     state["mountpoints"] = [str(backing)]
     mounted = client.post("/api/roles/family-photos/mount", headers={"X-CSRF-Token": csrf})
     assert mounted.status_code == 200
-    assert mounted.get_json()["service_path_ready"] is True
+    assert mounted.get_json()["mount_verified"] is True
+    assert mounted.get_json()["service_path_ready"] is False
+    assert mounted.get_json()["service_consumption_enabled"] is False
     assert mounted.get_json()["activation"] == "mounted-and-verified"
     listed = client.get("/api/roles").get_json()["roles"][0]
     assert listed["role_mount"]["verified"] is True
-    assert listed["backing_storage"]["service_path_ready"] is True
+    assert listed["backing_storage"]["service_path_ready"] is False
+    assert listed["role_mount"]["service_path_mounted_verified"] is True
+    assert listed["role_mount"]["service_consumption_enabled"] is False
     assert calls == ["role-mount"]
 
     unmounted = client.post("/api/roles/family-photos/unmount", headers={"X-CSRF-Token": csrf})

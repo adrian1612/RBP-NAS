@@ -92,7 +92,7 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
         if len(records) != 1:
             return {
                 "status": "not-mounted" if not records else "ambiguous",
-                "verified": False, "service_path_ready": False,
+                "verified": False, "service_path_mounted_verified": False, "service_path_ready": False, "service_consumption_enabled": False,
                 "reason": "The stable role path is not mounted exactly once.",
             }
         record = records[0]
@@ -101,18 +101,22 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
         if not backing.get("verified"):
             return {
                 "status": "mounted-unverified-backing", "verified": False,
-                "service_path_ready": False,
+                "service_path_mounted_verified": False, "service_path_ready": False,
+                "service_consumption_enabled": False,
                 "reason": "The role mount exists, but its backing filesystem cannot currently be verified.",
             }
         if record["major_minor"] != backing.get("major_minor"):
             return {
                 "status": "identity-mismatch", "verified": False,
-                "service_path_ready": False,
+                "service_path_mounted_verified": False, "service_path_ready": False,
+                "service_consumption_enabled": False,
                 "reason": "The stable role path is mounted from a different block device.",
             }
         return {
             "status": "mounted-and-verified", "verified": True,
-            "service_path_ready": True, "mountpoint": target,
+            "service_path_mounted_verified": True,
+            "service_path_ready": False, "service_consumption_enabled": False,
+            "mountpoint": target,
             "major_minor": record["major_minor"],
             "filesystem": record["filesystem"],
         }
@@ -416,7 +420,9 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
             return jsonify({
                 "role_id": role_id,
                 "activation": state["status"],
-                "service_path_ready": bool(state.get("service_path_ready")),
+                "mount_verified": bool(state.get("verified")),
+                "service_path_ready": False,
+                "service_consumption_enabled": False,
                 "role_mount": state,
             })
         except (RoleRegistryError, RegistryError):

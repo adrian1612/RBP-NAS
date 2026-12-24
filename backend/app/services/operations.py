@@ -79,8 +79,15 @@ class OperationJournal:
         if not stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode):
             raise OperationJournalError("Operation journal must be a regular file.")
         try:
-            with self.path.open("r", encoding="utf-8") as handle:
+            fd = os.open(self.path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+            with os.fdopen(fd, "r", encoding="utf-8") as handle:
+                opened = os.fstat(handle.fileno())
+                if (not stat.S_ISREG(opened.st_mode) or opened.st_uid != os.geteuid()
+                        or stat.S_IMODE(opened.st_mode) != 0o600):
+                    raise OperationJournalError("Operation journal ownership or permissions are unsafe.")
                 data = json.load(handle)
+        except OperationJournalError:
+            raise
         except (OSError, UnicodeError, ValueError) as exc:
             raise OperationJournalError("Unable to read operation journal.") from exc
         if not isinstance(data, dict) or data.get("schema_version") != SCHEMA_VERSION or not isinstance(data.get("operations"), list):

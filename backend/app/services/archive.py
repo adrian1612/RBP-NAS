@@ -80,8 +80,9 @@ def _check_tree_path(root, relative, *, create=False):
                 raise ArchiveError("The mapped source directory is unavailable.")
         except OSError as exc:
             raise ArchiveError("Unable to inspect a mapped archive path.") from exc
-        if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
-            raise ArchiveError("Mapped archive paths must contain only real directories, not symlinks.")
+        if (stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode)
+                or info.st_dev != root_info.st_dev):
+            raise ArchiveError("Mapped archive paths must remain on the verified filesystem and contain no symlinks.")
     root_real = os.path.realpath(root)
     current_real = os.path.realpath(current)
     if os.path.commonpath([root_real, current_real]) != root_real:
@@ -158,7 +159,7 @@ def run_archive(config_path, role_registry_path, *, mountinfo_path="/proc/1/moun
         args = [
             RSYNC, "--recursive", "--no-links", "--times", "--ignore-existing",
             "--delay-updates", "--partial-dir=.rbp-nas-partial",
-            "--exclude=/.stfolder", "--exclude=**/.syncthing.*.tmp",
+            "--exclude=.stfolder", "--exclude=**/.syncthing.*.tmp",
             "--human-readable", "--", str(source) + "/", str(destination) + "/",
         ]
         # Never add --delete, --remove-source-files, --inplace, or a shell.

@@ -15,6 +15,7 @@ from .services.system import collect_system_metrics
 from .auth_store import AuthStoreError, create_password, is_configured, verify_password
 from .authorization import permission_required, permissions_for_role, role_for_session
 from .services.dependencies import DependencyRegistryError, ServiceDependencyRegistry
+from .services.operations import OperationJournal, OperationJournalError
 from .services.syncthing import SyncthingConfigError, inspect_syncthing_config
 from .services.roles import (
     RoleConflict, RoleRegistryError, RoleValidationError, StorageRoleRegistry, parse_mountinfo, verify_role_backing,
@@ -38,6 +39,7 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
         NAS_SAMBA_CONFIG=os.environ.get("NAS_SAMBA_CONFIG", "/etc/samba/smb.conf"),
         NAS_MOUNTINFO_PATH=os.environ.get("NAS_MOUNTINFO_PATH", "/proc/1/mountinfo"),
         NAS_DEPENDENCY_REGISTRY_PATH=os.environ.get("NAS_DEPENDENCY_REGISTRY_PATH"),
+        NAS_OPERATION_JOURNAL_PATH=os.environ.get("NAS_OPERATION_JOURNAL_PATH"),
         NAS_SYNCTHING_CONFIG_PATH=os.environ.get("NAS_SYNCTHING_CONFIG_PATH"),
         NAS_ADMIN_PASSWORD=os.environ.get("NAS_ADMIN_PASSWORD"),
         NAS_AUTH_FILE=os.environ.get("NAS_AUTH_FILE", str(Path(app.instance_path) / "auth.json")),
@@ -56,6 +58,18 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
     configured_role_registry_path = role_registry_path or os.environ.get("NAS_ROLE_REGISTRY_PATH")
     role_registry = StorageRoleRegistry(configured_role_registry_path or str(Path(configured_registry_path or os.path.join(app.instance_path, "registrations.json")).with_name("storage-roles.json")))
     dependency_registry = ServiceDependencyRegistry(app.config["NAS_DEPENDENCY_REGISTRY_PATH"] or str(Path(configured_role_registry_path or str(Path(configured_registry_path or os.path.join(app.instance_path, "registrations.json")).with_name("storage-roles.json"))).with_name("service-dependencies.json")))
+    operation_path = app.config["NAS_OPERATION_JOURNAL_PATH"] or str(
+        Path(configured_registry_path or os.path.join(app.instance_path, "registrations.json")).with_name("operations.json")
+    )
+    operation_journal = OperationJournal(operation_path)
+    try:
+        recovered = operation_journal.recover_interrupted()
+        if recovered:
+            app.logger.warning("Marked %s interrupted privileged operation(s) as outcome-unknown", recovered)
+    except OperationJournalError:
+        # Keep diagnostics available; privileged actions fail closed when the journal cannot be used.
+        app.logger.exception("Privileged operation journal recovery failed")
+
     allowed_filesystems = {"ntfs", "exfat", "vfat", "ext4"}
 
     def run_storage_helper(operation, uuid, filesystem, name):
@@ -551,6 +565,7 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
         uuid = payload.get("uuid") if isinstance(payload, dict) else None
         if not isinstance(uuid, str) or not uuid.strip():
             return jsonify({"error": "A filesystem UUID is required."}), 400
+        operation_record = None
         try:
             registration = next((item for item in registry.list() if item.get("uuid") == uuid), None)
             if not registration:
@@ -567,13 +582,36 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
                 return jsonify({"error": "Only an unmounted drive can be mounted."}), 409
             if operation == "unmount" and drive.get("status") != "mounted":
                 return jsonify({"error": "Only a mounted drive can be unmounted."}), 409
-            if operation == "unmount":
-                if share_section(uuid) in managed_share_sections():
-                    return jsonify({"error": "Disable this drive's network share before unmounting it."}), 409
-                # A disabled share can still have established Windows sessions.
-                # Close only this drive's UUID-derived share before normal unmount.
-                run_samba_helper("disconnect", uuid, registration.get("name", ""))
-            run_storage_helper(operation, uuid, filesystem, registration.get("name", ""))
+            if operation == "unmount" and share_section(uuid) in managed_share_sections():
+                return jsonify({"error": "Disable this drive's network share before unmounting it."}), 409
+
+            # Persist the intent before invoking any privileged helper. If the
+            # journal is unavailable, do not perform an unaudited host change.
+            operation_record = operation_journal.start(
+                actor=session.get("username", "administrator"),
+                capability="storage." + operation,
+                operation=operation,
+                target_type="filesystem",
+                target_id=uuid,
+            )
+            try:
+                if operation == "unmount":
+                    # Close only this UUID-derived share; unrelated SMB sessions remain untouched.
+                    run_samba_helper("disconnect", uuid, registration.get("name", ""))
+                run_storage_helper(operation, uuid, filesystem, registration.get("name", ""))
+            except subprocess.CalledProcessError:
+                operation_journal.finish(
+                    operation_record["operation_id"], status="failed",
+                    outcome="helper-failed", diagnostic="privileged-helper-failed",
+                )
+                raise
+            except (OSError, subprocess.SubprocessError):
+                operation_journal.finish(
+                    operation_record["operation_id"], status="failed",
+                    outcome="helper-failed", diagnostic="privileged-helper-unavailable-or-failed",
+                )
+                raise
+
             # A helper exit status is not proof of the resulting kernel state.
             # Re-discover by stable UUID and verify the exact managed mountpoint.
             try:
@@ -581,6 +619,10 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
                     (item for item in provider() if item.get("uuid") == uuid), None
                 )
             except DriveDiscoveryError:
+                operation_journal.finish(
+                    operation_record["operation_id"], status="failed",
+                    outcome="discovery-failed", diagnostic="post-operation-discovery-failed",
+                )
                 app.logger.exception("Storage helper completed but post-operation discovery failed for UUID %s", uuid)
                 return jsonify({
                     "error": "The storage helper returned, but the resulting device state could not be verified. Refresh before retrying."
@@ -592,6 +634,10 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
             else:
                 verified = verified and updated_drive.get("status") == "unmounted" and not updated_drive.get("mountpoints")
             if not verified:
+                operation_journal.finish(
+                    operation_record["operation_id"], status="failed",
+                    outcome="postcondition-mismatch", diagnostic="requested-storage-state-not-verified",
+                )
                 app.logger.error(
                     "Storage helper returned success but postcondition failed for %s UUID %s: %r",
                     operation, uuid, updated_drive,
@@ -599,15 +645,23 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
                 return jsonify({
                     "error": "The storage helper returned, but the requested storage state could not be verified. Refresh and inspect the drive before retrying."
                 }), 503
+            operation_journal.finish(
+                operation_record["operation_id"], status="succeeded",
+                outcome="verified", diagnostic=None,
+            )
             return jsonify({
                 "status": "mounted" if operation == "mount" else "unmounted",
                 "message": "Drive mounted and verified." if operation == "mount" else "Drive unmounted and verified.",
+                "operation_id": operation_record["operation_id"],
             })
         except DriveDiscoveryError:
             return jsonify({"error": "Drive discovery is temporarily unavailable."}), 503
         except RegistryError:
             app.logger.exception("Storage registration lookup failed")
             return jsonify({"error": "Drive registrations are temporarily unavailable."}), 503
+        except OperationJournalError:
+            app.logger.exception("Privileged operation audit journal failed")
+            return jsonify({"error": "The operation audit journal is unavailable or could not be finalized. Inspect operation history and device state before retrying."}), 503
         except subprocess.CalledProcessError as exc:
             detail = (exc.stderr or "").strip()
             return jsonify({"error": detail[:240] if detail else "Storage operation was refused."}), 409
@@ -628,6 +682,20 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
     @permission_required("storage.unmount")
     def unmount_storage():
         return manage_storage("unmount")
+
+    @app.get("/api/operations")
+    @login_required
+    @permission_required("system.read")
+    def operation_history():
+        try:
+            limit_value = request.args.get("limit", "100")
+            if not re.fullmatch(r"[0-9]{1,3}", limit_value):
+                return jsonify({"error": "History limit must be between 1 and 200."}), 400
+            records = operation_journal.list(int(limit_value))
+            return jsonify({"operations": records})
+        except OperationJournalError:
+            app.logger.exception("Unable to read privileged operation history")
+            return jsonify({"error": "Privileged operation history is temporarily unavailable."}), 503
 
     @app.get("/")
     def frontend_index():

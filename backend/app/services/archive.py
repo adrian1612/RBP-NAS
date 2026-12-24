@@ -120,8 +120,10 @@ def _verify_role(role, mountinfo, inventory):
     matches = [item for item in parse_mountinfo(mountinfo)
                if item["mountpoint"] == role["service_path"]]
     expected_devices = inventory.get(role["uuid"], set())
-    if len(matches) != 1 or len(expected_devices) != 1:
-        raise ArchiveError("The expected storage role is not mounted exactly once from a uniquely identified filesystem.")
+    if len(expected_devices) != 1:
+        raise ArchiveError("The registered filesystem UUID is missing or ambiguous in block inventory.")
+    if len(matches) != 1:
+        raise ArchiveError("The expected storage role is not mounted exactly once.")
     record = matches[0]
     if record["major_minor"] not in expected_devices or record["filesystem"] != role["filesystem"]:
         raise ArchiveError("The mounted storage role does not match its registered filesystem UUID and type.")

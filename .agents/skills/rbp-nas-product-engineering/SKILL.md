@@ -51,7 +51,7 @@ Do not spend time polishing the current development Pi at the expense of reusabl
 - Never use force or lazy unmount as a routine workaround.
 - The web application must not run as root. Use narrowly scoped privileged helpers with strict validation.
 - Never trust usernames, UID/GID values, filesystem paths, or commands supplied by browser requests.
-- Keep secrets out of source control, logs, test output, and frontend responses.
+- Keep secrets out of source control, logs, test output, and frontend responses. Never reflect raw privileged-helper stdout/stderr into browser responses; return a bounded failure category and retain only explicitly reviewed, secret-redacted audit diagnostics.
 - When state or device identity is uncertain, fail closed and explain why.
 
 If a proposed change conflicts with a requirement or guardrail, stop and resolve the conflict before implementation. Do not weaken a safety rule just to make a test pass.

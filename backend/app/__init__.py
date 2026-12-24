@@ -547,20 +547,40 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
                 expected = "/mnt/rbp-nas/" + registration.get("name", "")
                 if drive.get("status") != "mounted" or drive.get("mountpoints") != [expected]:
                     return jsonify({"error": "Mount the drive at its managed path before sharing it."}), 409
-            run_samba_helper(operation, uuid, registration.get("name", ""))
+            operation_record = operation_journal.start(
+                actor=session.get("username", "administrator"),
+                capability="shares.manage",
+                operation="samba.share.enable" if operation == "add" else "samba.share.disable",
+                target_type="filesystem",
+                target_id=uuid,
+            )
+            try:
+                run_samba_helper(operation, uuid, registration.get("name", ""))
+            except (subprocess.CalledProcessError, OSError, subprocess.SubprocessError):
+                operation_journal.finish(
+                    operation_record["operation_id"], status="failed",
+                    outcome="helper-failed", diagnostic="privileged-helper-failed",
+                )
+                raise
+            operation_journal.finish(
+                operation_record["operation_id"], status="succeeded", outcome="verified"
+            )
             return jsonify({
                 "share_enabled": operation == "add",
                 "message": "Network share enabled." if operation == "add" else "Network share disabled.",
+                "operation_id": operation_record["operation_id"],
             })
+        except OperationJournalError:
+            app.logger.exception("Privileged operation journal failed during Samba operation")
+            return jsonify({"error": "The operation audit journal is unavailable. Inspect Samba state before retrying."}), 503
         except DriveDiscoveryError:
             return jsonify({"error": "Drive discovery is temporarily unavailable."}), 503
         except RegistryError:
             app.logger.exception("Samba registration lookup failed")
             return jsonify({"error": "Drive registrations are temporarily unavailable."}), 503
-        except subprocess.CalledProcessError as exc:
-            detail = (exc.stderr or exc.stdout or "").strip()
-            app.logger.error("Samba helper exited %s: %s", exc.returncode, detail[:500] or "no diagnostic output")
-            return jsonify({"error": detail[:240] if detail else f"Samba helper exited with status {exc.returncode}."}), 409
+        except subprocess.CalledProcessError:
+            app.logger.error("Samba helper failed during share operation")
+            return jsonify({"error": "The Samba helper failed. Inspect operation history and verify the share state before retrying."}), 409
         except (OSError, subprocess.SubprocessError):
             app.logger.exception("Restricted Samba helper unavailable or failed")
             return jsonify({"error": "The restricted Samba helper is unavailable. No change was confirmed."}), 503

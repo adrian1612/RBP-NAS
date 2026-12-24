@@ -115,7 +115,7 @@ Privileged operations must:
 - Back up existing configuration, validate a candidate before activation, apply atomically where possible, and roll back safely on failure.
 - Detect concurrent external edits and refuse to overwrite changes made after the preview/backup.
 - Record actor, operation ID, target identity (UUID or stable service identifier), timestamp, outcome, and bounded non-secret diagnostics in an audit trail.
-- Never record passwords, API keys, private keys, session cookies, or other secrets in audit logs or API responses.
+- Never record passwords, API keys, private keys, session cookies, or other secrets in audit logs or API responses. Never reflect raw privileged-helper stdout/stderr into browser responses; return a bounded failure category and keep only explicitly reviewed, secret-redacted diagnostics.
 - Distinguish authorization denial, missing OS privilege, invalid configuration, device/service state conflicts, timeout, rollback failure, and postcondition verification failure in user-facing diagnostics.
 - Expose operation status and recovery guidance when an operation is interrupted; never report a rollback as successful unless it is verified.
 

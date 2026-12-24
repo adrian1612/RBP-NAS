@@ -156,7 +156,7 @@ def run_archive(config_path, role_registry_path, *, mountinfo_path="/proc/1/moun
         destination = _check_tree_path(root, destination_rel, create=True)
         started = monotonic()
         args = [
-            RSYNC, "--recursive", "--links", "--times", "--ignore-existing",
+            RSYNC, "--recursive", "--no-links", "--times", "--ignore-existing",
             "--delay-updates", "--partial-dir=.rbp-nas-partial",
             "--exclude=/.stfolder", "--exclude=**/.syncthing.*.tmp",
             "--human-readable", "--", str(source) + "/", str(destination) + "/",

@@ -160,8 +160,8 @@ def run_archive(config_path, role_registry_path, *, mountinfo_path="/proc/1/moun
         started = monotonic()
         args = [
             RSYNC, "--recursive", "--no-links", "--times", "--ignore-existing",
-            "--delay-updates", "--partial-dir=.rbp-nas-partial",
-            "--exclude=.stfolder", "--exclude=**/.syncthing.*.tmp",
+            "--partial-dir=.rbp-nas-partial",
+            "--exclude=.stfolder", "--exclude=**/.syncthing.*.tmp", "--exclude=**/~syncthing~*.tmp",
             "--human-readable", "--", str(source) + "/", str(destination) + "/",
         ]
         # Never add --delete, --remove-source-files, --inplace, or a shell.

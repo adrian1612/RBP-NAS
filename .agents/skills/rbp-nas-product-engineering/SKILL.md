@@ -168,7 +168,16 @@ Report any unverified hardware behavior, incomplete acceptance criteria, or rema
 Only manage RBP-NAS-owned shares and clearly marked configuration. Validate candidate configuration before applying it. Preserve unrelated shares and sessions. Verify the expected UUID and mountpoint before allowing access.
 
 ### Syncthing
-Detect the actual service mode and configuration location. Preserve device identities, keys, folder IDs, folder types, ignore rules, paths, and peer relationships. Never silently change sync direction or trust.
+Detect the actual service mode and configuration location. Preserve device identities, keys, folder IDs, folder types, ignore rules, paths, and peer relationships.
+
+### Non-destructive media archive
+- Treat Syncthing's live tree as a synchronization workspace; archive selected photo/video folders into a separate dataset and point PiGallery2 at the archive only after explicit verification.
+- The default archive schedule is every five minutes using a supervised non-overlapping oneshot job.
+- Use first-copy semantics: copy only destination-missing relative paths (`rsync --ignore-existing` or a tested equivalent). Never use `--delete`, `--remove-source-files`, or in-place writes. Existing archive files are skipped even if the source changes at the same path.
+- Exclude Syncthing temporary/incomplete files. Use safe retry semantics and do not mark a partial transfer as complete.
+- Verify the expected role UUID and mount before every run; never traverse or write through an absent drive's bare mountpoint. Keep archive outside all Syncthing source folders.
+- Keep mappings explicit and stable; never infer arbitrary paths from untrusted service configuration. Test deletion propagation, same-name modifications, overlap, interruption, and missing-drive behavior.
+- Explain that same-drive archive protects against sync deletions, not physical drive failure or historical versions. Never silently change sync direction or trust.
 
 ### Tailscale
 Use supported installation and authorization flows. Require explicit owner authorization. Never log, commit, or expose reusable auth keys. Tailscale does not bypass RBP-NAS authentication.

@@ -689,7 +689,7 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
     def operation_history():
         try:
             limit_value = request.args.get("limit", "100")
-            if not re.fullmatch(r"[0-9]{1,3}", limit_value):
+            if not re.fullmatch(r"[0-9]{1,3}", limit_value) or not 1 <= int(limit_value) <= 200:
                 return jsonify({"error": "History limit must be between 1 and 200."}), 400
             records = operation_journal.list(int(limit_value))
             return jsonify({"operations": records})

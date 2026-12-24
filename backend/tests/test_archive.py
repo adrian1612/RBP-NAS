@@ -70,7 +70,7 @@ def test_archive_uses_first_copy_semantics_and_never_deletes_or_overwrites(setup
     assert result["mappings"][0]["role_id"] == "family-photos"
     assert "--ignore-existing" in args
     assert "--no-links" in args
-    assert "--delay-updates" in args
+    assert "--exclude=**/~syncthing~*.tmp" in args
     assert "--partial-dir=.rbp-nas-partial" in args
     assert not any(arg in {"--delete", "--delete-excluded", "--remove-source-files", "--inplace"} for arg in args)
     assert (setup_archive[0].parent / "role" / "archive" / "familyphoto").is_dir()

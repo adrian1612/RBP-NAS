@@ -1,0 +1,187 @@
+"""Append-only media archive worker for explicitly mapped logical storage roles.
+
+The worker never modifies Syncthing or deletes/overwrites archive files. It requires
+an exact mounted role target whose kernel major:minor matches the registered UUID.
+"""
+import json
+import os
+import stat
+import subprocess
+import time
+from pathlib import Path
+
+from .roles import StorageRoleRegistry, parse_mountinfo
+
+MAX_CONFIG_BYTES = 256 * 1024
+RSYNC = "/usr/bin/rsync"
+LSBLK = "/usr/bin/lsblk"
+
+
+class ArchiveError(RuntimeError):
+    """Archive configuration or host state is unsafe."""
+
+
+def _read_config(path):
+    target = Path(path)
+    if not target.is_absolute():
+        raise ArchiveError("Archive configuration path must be absolute.")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+    try:
+        fd = os.open(target, flags)
+    except OSError as exc:
+        raise ArchiveError("Archive configuration is unavailable or unsafe.") from exc
+    try:
+        info = os.fstat(fd)
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+                or stat.S_IMODE(info.st_mode) & 0o077 or info.st_size > MAX_CONFIG_BYTES):
+            raise ArchiveError("Archive configuration type, ownership, permissions, or size are unsafe.")
+        with os.fdopen(fd, "r", encoding="utf-8", closefd=False) as handle:
+            data = json.load(handle)
+    except ArchiveError:
+        raise
+    except (OSError, UnicodeError, ValueError) as exc:
+        raise ArchiveError("Archive configuration is unreadable or malformed.") from exc
+    finally:
+        os.close(fd)
+    if not isinstance(data, dict) or data.get("schema_version") != 1 or not isinstance(data.get("mappings"), list):
+        raise ArchiveError("Archive configuration has an unsupported schema.")
+    if not data["mappings"] or len(data["mappings"]) > 64:
+        raise ArchiveError("Archive configuration must contain between 1 and 64 mappings.")
+    return data["mappings"]
+
+
+def _safe_relative(value):
+    if not isinstance(value, str) or not value or value.startswith("/") or "\\\\" in value or "\x00" in value:
+        raise ArchiveError("Archive mapping paths must be non-empty relative paths.")
+    parts = value.split("/")
+    if any(part in {"", ".", ".."} for part in parts):
+        raise ArchiveError("Archive mapping contains an unsafe path.")
+    return Path(*parts)
+
+
+def _check_tree_path(root, relative, *, create=False):
+    root = Path(root)
+    try:
+        root_info = root.lstat()
+    except OSError as exc:
+        raise ArchiveError("The verified storage role path is unavailable.") from exc
+    if not stat.S_ISDIR(root_info.st_mode) or stat.S_ISLNK(root_info.st_mode):
+        raise ArchiveError("The storage role path is not a real directory.")
+    current = root
+    for part in relative.parts:
+        current = current / part
+        try:
+            info = current.lstat()
+        except FileNotFoundError:
+            if create:
+                current.mkdir(mode=0o750)
+                info = current.lstat()
+            else:
+                raise ArchiveError("The mapped source directory is unavailable.")
+        except OSError as exc:
+            raise ArchiveError("Unable to inspect a mapped archive path.") from exc
+        if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
+            raise ArchiveError("Mapped archive paths must contain only real directories, not symlinks.")
+    root_real = os.path.realpath(root)
+    current_real = os.path.realpath(current)
+    if os.path.commonpath([root_real, current_real]) != root_real:
+        raise ArchiveError("Mapped path escapes the verified storage role.")
+    return current
+
+
+def _block_inventory(runner=subprocess.run):
+    try:
+        result = runner([LSBLK, "--json", "--output", "PATH,UUID,MAJ:MIN,TYPE"], check=True,
+                        capture_output=True, text=True, timeout=10)
+        payload = json.loads(result.stdout)
+    except (OSError, subprocess.SubprocessError, ValueError, TypeError) as exc:
+        raise ArchiveError("Unable to verify the backing filesystem identity.") from exc
+    found = {}
+    def visit(items):
+        for item in items:
+            if not isinstance(item, dict):
+                raise ArchiveError("Block-device inventory is malformed.")
+            if item.get("type") == "part":
+                uuid, major_minor = item.get("uuid"), item.get("maj:min")
+                if isinstance(uuid, str) and isinstance(major_minor, str):
+                    found.setdefault(uuid, set()).add(major_minor)
+            children = item.get("children") or []
+            if not isinstance(children, list):
+                raise ArchiveError("Block-device inventory is malformed.")
+            visit(children)
+    if not isinstance(payload, dict) or not isinstance(payload.get("blockdevices"), list):
+        raise ArchiveError("Block-device inventory is malformed.")
+    visit(payload["blockdevices"])
+    return found
+
+
+def _verify_role(role, mountinfo, inventory):
+    matches = [item for item in parse_mountinfo(mountinfo)
+               if item["mountpoint"] == role["service_path"]]
+    expected_devices = inventory.get(role["uuid"], set())
+    if len(matches) != 1 or len(expected_devices) != 1:
+        raise ArchiveError("The expected storage role is not mounted exactly once from a uniquely identified filesystem.")
+    record = matches[0]
+    if record["major_minor"] not in expected_devices or record["filesystem"] != role["filesystem"]:
+        raise ArchiveError("The mounted storage role does not match its registered filesystem UUID and type.")
+    return record["major_minor"]
+
+
+def run_archive(config_path, role_registry_path, *, mountinfo_path="/proc/1/mountinfo",
+                command_runner=subprocess.run, monotonic=time.monotonic):
+    """Run all configured mappings once. Existing destination paths are immutable."""
+    mappings = _read_config(config_path)
+    roles = StorageRoleRegistry(role_registry_path).list()
+    role_by_id = {item["role_id"]: item for item in roles}
+    try:
+        mountinfo = Path(mountinfo_path).read_text(encoding="utf-8")
+    except OSError as exc:
+        raise ArchiveError("Kernel mount information is unavailable.") from exc
+    inventory = _block_inventory(command_runner)
+    results = []
+    for mapping in mappings:
+        if not isinstance(mapping, dict) or set(mapping) != {"role_id", "source", "destination"}:
+            raise ArchiveError("Each archive mapping must contain only role_id, source, and destination.")
+        role_id = mapping["role_id"]
+        role = role_by_id.get(role_id)
+        if role is None:
+            raise ArchiveError("Archive mapping refers to an unknown logical storage role.")
+        _verify_role(role, mountinfo, inventory)
+        source_rel = _safe_relative(mapping["source"])
+        destination_rel = _safe_relative(mapping["destination"])
+        if source_rel == destination_rel or source_rel in destination_rel.parents or destination_rel in source_rel.parents:
+            raise ArchiveError("Archive source and destination must be separate, non-overlapping directories.")
+        root = Path(role["service_path"])
+        source = _check_tree_path(root, source_rel)
+        destination = _check_tree_path(root, destination_rel, create=True)
+        started = monotonic()
+        args = [
+            RSYNC, "--recursive", "--links", "--times", "--ignore-existing",
+            "--delay-updates", "--partial-dir=.rbp-nas-partial",
+            "--exclude=/.stfolder", "--exclude=**/.syncthing.*.tmp",
+            "--human-readable", "--", str(source) + "/", str(destination) + "/",
+        ]
+        # Never add --delete, --remove-source-files, --inplace, or a shell.
+        try:
+            command_runner(args, check=True, capture_output=True, text=True, timeout=900)
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise ArchiveError("An archive copy failed; the next scheduled run can safely retry.") from exc
+        results.append({"role_id": role_id, "status": "completed",
+                        "duration_seconds": max(0.0, monotonic() - started)})
+    return {"status": "completed", "mappings": results}
+
+
+def main():
+    config = os.environ.get("NAS_ARCHIVE_CONFIG", "/etc/rbp-nas/archive.json")
+    roles = os.environ.get("NAS_ROLE_REGISTRY_PATH", "/var/lib/rbp-nas/storage-roles.json")
+    try:
+        result = run_archive(config, roles)
+    except ArchiveError as exc:
+        print(f"Archive run refused: {exc}")
+        return 1
+    print(json.dumps(result, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

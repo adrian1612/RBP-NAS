@@ -195,6 +195,10 @@ def test_role_mount_api_activates_only_verified_backing_and_reports_live_state(t
     assert unmounted.get_json()["service_path_ready"] is False
     assert unmounted.get_json()["activation"] == "not-mounted"
     assert calls == ["role-mount", "role-unmount"]
+    history = client.get("/api/operations").get_json()["operations"]
+    assert [item["operation"] for item in history] == ["role.unmount", "role.mount"]
+    assert all(item["status"] == "succeeded" and item["outcome"] == "verified" for item in history)
+    assert all(item["target_type"] == "role" and item["target_id"] == "family-photos" for item in history)
 
 
 def test_role_mount_api_refuses_unverified_backing_without_calling_helper(tmp_path):

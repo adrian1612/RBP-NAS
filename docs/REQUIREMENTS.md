@@ -241,6 +241,20 @@ These requirements describe the target product. They are not claims that all int
 - A missing or stale storage role must make its folder unavailable or safely gate the dependent service; it must never look like a valid empty destination.
 - Never require phones to be re-paired solely because a physical drive was replaced.
 
+#### Non-destructive photo/video archive
+- Provide a separate archive dataset for selected Syncthing photo/video folders. The live Syncthing destination is a synchronization workspace, not the long-term gallery library.
+- Keep the live sync and archive trees separate. For example, `Homelab/sync/familyphoto` is the source and `Homelab/archive/familyphoto` is the archive destination. Never place the archive inside a Syncthing-managed source folder.
+- Reconcile selected, explicitly mapped photo folders automatically every five minutes using a systemd timer/oneshot worker or an equivalent supervised scheduler.
+- Each run copies only files whose relative paths do not already exist in the archive. Existing archived files are immutable and skipped, including when the source file at the same path later changes. Do not use rsync deletion behavior; never propagate source deletions to the archive.
+- Use rsync's `--ignore-existing` behavior (or an equivalently tested implementation), with no `--delete`, `--remove-source-files`, or in-place writes. Use rsync's normal temporary-file-and-rename transfer behavior so interrupted copies do not appear as completed archive files.
+- Exclude Syncthing temporary/incomplete transfer files and avoid archiving files while they are still changing. A failed or interrupted run must be safe to retry on the next interval.
+- Prevent overlapping runs. Bound resource use and report last run, duration, copied/skipped/failed counts, and errors without logging private media contents.
+- Before reading or writing, verify that the source and archive resolve beneath the configured logical role and that the expected backing filesystem UUID is mounted. If the drive is absent, stale, or mismatched, fail closed; never write into the empty underlying mountpoint.
+- Preserve source folder IDs, device identities, and existing sync behavior. A newly approved device/photo folder should be included through a validated mapping, not by guessing arbitrary paths.
+- Configure PiGallery2 to read the archive dataset, not the live Syncthing tree. Preserve the current gallery configuration until the archive is populated and a separately confirmed library switch has been verified.
+- Initial archive population must be explicit, resumable, and resource-aware on low-memory devices. The five-minute schedule applies after the archive mapping is enabled.
+- First-copy retention protects against source deletion and same-path overwrites, but is not a version history or a second physical backup. Storage failure of the backing drive can still destroy both sync and archive copies.
+
 ### Tailscale
 - Detect installation, version, service state, and connection status.
 - Enrollment and disconnect require explicit user action through a supported authorization flow.

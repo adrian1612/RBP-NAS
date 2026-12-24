@@ -463,7 +463,21 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
                 current = role_mount_state(role, backing, mountinfo)
                 if current.get("status") not in {"mounted-and-verified", "mounted-unverified-backing"}:
                     return jsonify({"error": "The logical role is not mounted at its exact stable path."}), 409
-            run_role_helper(operation, role)
+            operation_record = operation_journal.start(
+                actor=session.get("username", "administrator"),
+                capability="storage.mount" if operation == "role-mount" else "storage.unmount",
+                operation="role.mount" if operation == "role-mount" else "role.unmount",
+                target_type="role",
+                target_id=role_id,
+            )
+            try:
+                run_role_helper(operation, role)
+            except (subprocess.CalledProcessError, OSError, subprocess.SubprocessError):
+                operation_journal.finish(
+                    operation_record["operation_id"], status="failed",
+                    outcome="helper-failed", diagnostic="privileged-helper-failed",
+                )
+                raise
             # Re-read kernel mount state after the privileged helper returns.
             updated_mountinfo = read_mountinfo()
             updated_drive = next((item for item in provider() if item.get("uuid") == role["uuid"]), None)
@@ -471,10 +485,13 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
             state = role_mount_state(role, updated_backing, updated_mountinfo)
             if operation == "role-mount" and not state.get("verified"):
                 app.logger.error("Role helper returned success but kernel mount verification failed for %s: backing=%r role_mount=%r", role_id, updated_backing, state)
+                operation_journal.finish(operation_record["operation_id"], status="failed", outcome="postcondition-mismatch", diagnostic="role-mount-not-verified")
                 return jsonify({"error": "The helper completed but the stable role mount could not be verified."}), 503
             if operation == "role-unmount" and state.get("status") != "not-mounted":
                 app.logger.error("Role helper returned success but role remains mounted or ambiguous: %s", role_id)
+                operation_journal.finish(operation_record["operation_id"], status="failed", outcome="postcondition-mismatch", diagnostic="role-unmount-not-verified")
                 return jsonify({"error": "The role mount could not be confirmed unmounted."}), 503
+            operation_journal.finish(operation_record["operation_id"], status="succeeded", outcome="verified")
             return jsonify({
                 "role_id": role_id,
                 "activation": state["status"],
@@ -483,15 +500,17 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
                 "service_consumption_enabled": False,
                 "role_mount": state,
             })
+        except OperationJournalError:
+            app.logger.exception("Privileged operation journal failed during logical role operation")
+            return jsonify({"error": "The operation audit journal is unavailable. Inspect the role mount state before retrying."}), 503
         except (RoleRegistryError, RegistryError, DependencyRegistryError):
             app.logger.exception("Logical role or dependency registry unavailable during mount operation")
             return jsonify({"error": "Logical storage role metadata is unavailable."}), 503
         except DriveDiscoveryError:
             return jsonify({"error": "Drive discovery is temporarily unavailable."}), 503
-        except subprocess.CalledProcessError as exc:
-            detail = (exc.stderr or exc.stdout or "").strip()
-            app.logger.warning("Logical role helper refused %s: %s", operation, detail[:400])
-            return jsonify({"error": detail[:240] if detail else "Logical role storage operation was refused."}), 409
+        except subprocess.CalledProcessError:
+            app.logger.warning("Logical role helper refused %s", operation)
+            return jsonify({"error": "The logical role helper failed. Inspect operation history and verify the mount state before retrying."}), 409
         except (OSError, subprocess.SubprocessError, RoleValidationError):
             app.logger.exception("Logical role storage helper failed")
             return jsonify({"error": "Logical role storage operation failed; no success was confirmed."}), 503

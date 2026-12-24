@@ -119,6 +119,14 @@ Build on the existing managed-share helper, add service health and role-based sh
 
 Detect and monitor the service; preserve configuration, device identity, folder IDs, and peer relationships; map folders to logical datasets; prove missing-drive protection.
 
+Add the non-destructive photo/video archive workflow:
+- Configure explicit Syncthing-folder-to-archive-dataset mappings, preserving all existing folder IDs and device relationships.
+- Run a supervised, non-overlapping archive job every five minutes.
+- Copy only files absent from the archive (rsync `--ignore-existing` semantics); never propagate deletions, overwrite archived paths, or use in-place writes.
+- Exclude Syncthing temporary files, verify stable role UUID/mount identity, safely retry interrupted runs, and expose run status/diagnostics.
+- Point PiGallery2 at the archive dataset only after initial population and a separately confirmed, reversible library switch.
+- Test source deletion, same-path source modification, duplicate runs, interrupted transfers, missing/wrong drive, temporary files, and low-resource scheduling.
+
 ### Tailscale
 
 Detect and monitor installation and connection state; add explicit enrollment and disconnect flows without storing auth keys or changing tailnet policy.

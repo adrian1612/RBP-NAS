@@ -662,9 +662,10 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
         except OperationJournalError:
             app.logger.exception("Privileged operation audit journal failed")
             return jsonify({"error": "The operation audit journal is unavailable or could not be finalized. Inspect operation history and device state before retrying."}), 503
-        except subprocess.CalledProcessError as exc:
-            detail = (exc.stderr or "").strip()
-            return jsonify({"error": detail[:240] if detail else "Storage operation was refused."}), 409
+        except subprocess.CalledProcessError:
+            # Helper diagnostics are retained only as a bounded failure class;
+            # never reflect arbitrary stderr/stdout into the browser response.
+            return jsonify({"error": "The storage helper failed. Inspect operation history and verify the device state before retrying."}), 409
         except (OSError, subprocess.SubprocessError):
             app.logger.exception("Restricted storage helper unavailable or failed")
             return jsonify({"error": "The restricted storage helper is unavailable. No change was confirmed."}), 503

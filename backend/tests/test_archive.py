@@ -1,0 +1,145 @@
+import json
+import os
+import subprocess
+from types import SimpleNamespace
+
+import pytest
+
+from app.services import archive
+
+
+ROLE = {
+    "role_id": "family-photos",
+    "uuid": "TEST-UUID",
+    "filesystem": "ext4",
+}
+
+
+class FakeRoles:
+    def __init__(self, path):
+        pass
+
+    def list(self):
+        return [{**ROLE, "service_path": str(TEST_ROOT)}]
+
+
+def _config(path, mappings):
+    path.write_text(json.dumps({"schema_version": 1, "mappings": mappings}), encoding="utf-8")
+    os.chmod(path, 0o600)
+    return path
+
+
+@pytest.fixture
+def setup_archive(tmp_path, monkeypatch):
+    global TEST_ROOT
+    TEST_ROOT = tmp_path / "role"
+    (TEST_ROOT / "sync" / "familyphoto").mkdir(parents=True)
+    monkeypatch.setattr(archive, "StorageRoleRegistry", FakeRoles)
+    config = _config(tmp_path / "archive.json", [{
+        "role_id": "family-photos",
+        "source": "sync/familyphoto",
+        "destination": "archive/familyphoto",
+    }])
+    mountinfo = tmp_path / "mountinfo"
+    mountinfo.write_text(f"42 1 8:1 / {TEST_ROOT} rw - ext4 /dev/test rw\n", encoding="utf-8")
+    return config, mountinfo, tmp_path / "roles.json"
+
+
+def _runner(calls, *, uuid="TEST-UUID", major_minor="8:1", rsync_error=None):
+    def run(args, **kwargs):
+        calls.append((args, kwargs))
+        if args[0] == archive.LSBLK:
+            return SimpleNamespace(stdout=json.dumps({"blockdevices": [{
+                "type": "disk", "children": [{
+                    "type": "part", "uuid": uuid, "maj:min": major_minor,
+                }],
+            }]}))
+        if rsync_error:
+            raise rsync_error
+        return SimpleNamespace(stdout="", stderr="")
+    return run
+
+
+def test_archive_uses_first_copy_semantics_and_never_deletes_or_overwrites(setup_archive):
+    config, mountinfo, roles = setup_archive
+    calls = []
+    result = archive.run_archive(config, roles, mountinfo_path=mountinfo,
+                                 command_runner=_runner(calls))
+    args = calls[1][0]
+    assert result["status"] == "completed"
+    assert result["mappings"][0]["role_id"] == "family-photos"
+    assert "--ignore-existing" in args
+    assert "--no-links" in args
+    assert "--delay-updates" in args
+    assert "--partial-dir=.rbp-nas-partial" in args
+    assert not any(arg in {"--delete", "--delete-excluded", "--remove-source-files", "--inplace"} for arg in args)
+    assert (setup_archive[0].parent / "role" / "archive" / "familyphoto").is_dir()
+
+
+def test_archive_refuses_wrong_or_missing_backing_uuid_before_rsync(setup_archive):
+    config, mountinfo, roles = setup_archive
+    calls = []
+    with pytest.raises(archive.ArchiveError, match="registered filesystem UUID"):
+        archive.run_archive(config, roles, mountinfo_path=mountinfo,
+                            command_runner=_runner(calls, uuid="OTHER-UUID"))
+    assert len(calls) == 1
+
+
+def test_archive_refuses_missing_role_mount(setup_archive):
+    config, mountinfo, roles = setup_archive
+    mountinfo.write_text("", encoding="utf-8")
+    calls = []
+    with pytest.raises(archive.ArchiveError, match="not mounted exactly once"):
+        archive.run_archive(config, roles, mountinfo_path=mountinfo,
+                            command_runner=_runner(calls))
+    assert len(calls) == 1
+
+
+def test_archive_refuses_overlapping_source_and_destination(setup_archive):
+    config, mountinfo, roles = setup_archive
+    _config(config, [{"role_id": "family-photos", "source": "sync",
+                      "destination": "sync/archive"}])
+    calls = []
+    with pytest.raises(archive.ArchiveError, match="separate, non-overlapping"):
+        archive.run_archive(config, roles, mountinfo_path=mountinfo,
+                            command_runner=_runner(calls))
+    assert len(calls) == 1
+
+
+def test_archive_refuses_symlinked_destination(setup_archive):
+    config, mountinfo, roles = setup_archive
+    outside = config.parent / "outside"
+    outside.mkdir()
+    (TEST_ROOT / "archive").symlink_to(outside, target_is_directory=True)
+    calls = []
+    with pytest.raises(archive.ArchiveError, match="symlinks"):
+        archive.run_archive(config, roles, mountinfo_path=mountinfo,
+                            command_runner=_runner(calls))
+    assert len(calls) == 1
+
+
+def test_archive_configuration_must_be_private_and_owned(setup_archive, monkeypatch):
+    config, mountinfo, roles = setup_archive
+    os.chmod(config, 0o644)
+    with pytest.raises(archive.ArchiveError, match="permissions"):
+        archive.run_archive(config, roles, mountinfo_path=mountinfo,
+                            command_runner=_runner([]))
+
+
+def test_interrupted_rsync_is_a_safe_retryable_failure(setup_archive):
+    config, mountinfo, roles = setup_archive
+    calls = []
+    with pytest.raises(archive.ArchiveError, match="safely retry"):
+        archive.run_archive(config, roles, mountinfo_path=mountinfo,
+                            command_runner=_runner(calls, rsync_error=subprocess.TimeoutExpired("rsync", 900)))
+    assert len(calls) == 2
+    assert (TEST_ROOT / "archive" / "familyphoto").is_dir()
+
+
+def test_mapping_rejects_path_traversal(setup_archive):
+    config, mountinfo, roles = setup_archive
+    _config(config, [{"role_id": "family-photos", "source": "../outside",
+                      "destination": "archive/familyphoto"}])
+    with pytest.raises(archive.ArchiveError, match="unsafe path"):
+        archive.run_archive(config, roles, mountinfo_path=mountinfo,
+                            command_runner=_runner([]))

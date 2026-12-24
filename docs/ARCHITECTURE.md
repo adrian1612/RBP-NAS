@@ -64,6 +64,11 @@ Each adapter owns a small, testable contract:
 
 - **Samba adapter:** inspect configuration and status; manage only RBP-NAS-owned shares; validate, back up, reload, and roll back configuration; release only the selected managed share's sessions.
 - **Syncthing adapter:** inspect service/folder health and map configured folders to storage roles while preserving upstream configuration, device identities, and folder IDs.
+
+- **Media archive worker:** consume only explicitly mapped Syncthing photo/video folders and copy into a separate archive dataset. Run as an unprivileged service-account process on a five-minute systemd timer; use a non-overlapping oneshot service so a slow run is not duplicated. Use rsync-compatible first-copy semantics (`--ignore-existing`, no deletion flags, no in-place writes), exclude Syncthing temporary files, and retry safely on later runs. Verify the configured role's backing UUID and exact source/destination containment before each run. Never write through a missing role's underlying mountpoint.
+- The archive is append-only by relative path: existing destination files are skipped even if a source file with that name changes. This intentionally preserves the first archived copy, not every later version. A separate version-history feature would need an explicit retention policy.
+- PiGallery2 should consume the archive dataset rather than the live Syncthing workspace. Switching an existing library is a separate previewed and verified configuration change; do not rewrite the current library automatically.
+- Archive status should expose last/next run, duration, copied/skipped/failed counts, and bounded diagnostics. Do not log media contents or filenames unnecessarily.
 - **Tailscale adapter:** inspect installation and connection state and expose explicit user-authorized enrollment/disconnect flows. It must not silently change tailnet policy.
 - **PiGallery2 adapter:** inspect service/library health and map configured media roots to storage roles. Read-only media access is preferred.
 

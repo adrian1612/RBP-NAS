@@ -127,6 +127,8 @@ Add the non-destructive photo/video archive workflow:
 - Point PiGallery2 at the archive dataset only after initial population and a separately confirmed, reversible library switch.
 - Test source deletion, same-path source modification, duplicate runs, interrupted transfers, missing/wrong drive, temporary files, and low-resource scheduling.
 
+Initial implementation: `backend/app/services/archive.py` now contains a one-shot, unprivileged archive worker with private explicit mappings, UUID/major:minor mount verification, same-filesystem path checks, symlink/path-overlap refusal, and rsync first-copy semantics. Automated tests cover the safety boundary and failure handling. Still required before release: five-minute systemd timer/service integration, a safe mapping setup/preview workflow, non-overlapping execution lock, persistent run status/metrics, Syncthing quiescence/stability policy, PiGallery2 archive-library migration, and hardware validation on spare media.
+
 ### Tailscale
 
 Detect and monitor installation and connection state; add explicit enrollment and disconnect flows without storing auth keys or changing tailnet policy.

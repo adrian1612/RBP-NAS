@@ -88,6 +88,8 @@ def test_storage_helper_failure_is_audited_without_helper_output(tmp_path):
         headers={"X-CSRF-Token": csrf},
     )
     assert response.status_code == 409
+    assert "do-not-log" not in response.get_data(as_text=True)
+    assert "password=" not in response.get_data(as_text=True)
     history = client.get("/api/operations").get_json()["operations"]
     assert history[0]["status"] == "failed"
     assert history[0]["outcome"] == "helper-failed"

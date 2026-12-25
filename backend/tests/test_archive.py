@@ -1,6 +1,7 @@
 import json
 import os
 import subprocess
+import stat
 from types import SimpleNamespace
 
 import pytest
@@ -215,3 +216,31 @@ def test_archive_refuses_to_run_when_service_account_lacks_directory_access(
     with pytest.raises(archive.ArchiveError, match=message):
         archive.run_archive(config, roles, mountinfo_path=mountinfo, command_runner=_runner(calls))
     assert len(calls) == 1
+
+
+def test_root_managed_archive_config_is_readable_by_service_group(setup_archive, monkeypatch):
+    config, _, _ = setup_archive
+    info = SimpleNamespace(
+        st_mode=stat.S_IFREG | 0o640, st_uid=0, st_gid=1001,
+        st_size=config.stat().st_size,
+    )
+    monkeypatch.setattr(archive.os, "fstat", lambda _fd: info)
+    monkeypatch.setattr(archive.os, "geteuid", lambda: 1000)
+    monkeypatch.setattr(archive.os, "getegid", lambda: 1001)
+    monkeypatch.setattr(archive.os, "getgroups", lambda: [1001])
+    mappings = archive._read_config(config)
+    assert mappings[0]["role_id"] == "family-photos"
+
+
+def test_root_managed_archive_config_rejects_unrelated_group(setup_archive, monkeypatch):
+    config, _, _ = setup_archive
+    info = SimpleNamespace(
+        st_mode=stat.S_IFREG | 0o640, st_uid=0, st_gid=2000,
+        st_size=config.stat().st_size,
+    )
+    monkeypatch.setattr(archive.os, "fstat", lambda _fd: info)
+    monkeypatch.setattr(archive.os, "geteuid", lambda: 1000)
+    monkeypatch.setattr(archive.os, "getegid", lambda: 1001)
+    monkeypatch.setattr(archive.os, "getgroups", lambda: [1001])
+    with pytest.raises(archive.ArchiveError, match="ownership, permissions"):
+        archive._read_config(config)

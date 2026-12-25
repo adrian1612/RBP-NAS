@@ -163,6 +163,33 @@ def _archive_lock(path):
         os.close(fd)
 
 
+
+def _phone_directories(source):
+    """Return immediate real child directories, matching the live archive script."""
+    try:
+        with os.scandir(source) as entries:
+            names = sorted(
+                entry.name for entry in entries
+                if entry.is_dir(follow_symlinks=False)
+            )
+    except OSError as exc:
+        raise ArchiveError("Unable to discover phone directories in the archive source.") from exc
+    return names
+
+
+def _check_archive_permissions(source, destination):
+    """Check access as the effective service identity before starting rsync."""
+    try:
+        source_access = os.access(source, os.R_OK | os.X_OK, effective_ids=True)
+        destination_access = os.access(destination, os.W_OK | os.X_OK, effective_ids=True)
+    except (OSError, TypeError, NotImplementedError) as exc:
+        raise ArchiveError("Unable to verify archive source and destination permissions.") from exc
+    if not source_access:
+        raise ArchiveError("The archive service account cannot read or traverse the source directory.")
+    if not destination_access:
+        raise ArchiveError("The archive service account cannot write to or traverse the archive directory.")
+
+
 def run_archive(config_path, role_registry_path, *, mountinfo_path="/proc/1/mountinfo",
                 command_runner=subprocess.run, monotonic=time.monotonic, lock_path=None):
     """Run all mappings once, refusing concurrent workers; archive paths remain immutable."""
@@ -198,19 +225,27 @@ def _run_archive_locked(config_path, role_registry_path, *, mountinfo_path,
         root = Path(role["service_path"])
         source = _check_tree_path(root, source_rel)
         destination = _check_tree_path(root, destination_rel, create=True)
+        _check_archive_permissions(source, destination)
         started = monotonic()
-        args = [
-            RSYNC, "--recursive", "--no-links", "--times", "--ignore-existing",
-            "--partial-dir=.rbp-nas-partial",
-            "--exclude=.stfolder", "--exclude=**/.syncthing.*.tmp", "--exclude=**/~syncthing~*.tmp",
-            "--human-readable", "--", str(source) + "/", str(destination) + "/",
-        ]
-        # Never add --delete, --remove-source-files, --inplace, or a shell.
-        try:
-            command_runner(args, check=True, capture_output=True, text=True, timeout=900)
-        except (OSError, subprocess.SubprocessError) as exc:
-            raise ArchiveError("An archive copy failed; the next scheduled run can safely retry.") from exc
+        phone_folders = _phone_directories(source)
+        for phone_name in phone_folders:
+            phone_rel = _safe_relative(phone_name)
+            phone_source = _check_tree_path(root, source_rel / phone_rel)
+            phone_destination = _check_tree_path(root, destination_rel / phone_rel, create=True)
+            args = [
+                RSYNC, "--recursive", "--no-links", "--no-devices", "--no-specials",
+                "--times", "--ignore-existing", "--partial-dir=.rbp-nas-partial",
+                "--exclude=.stfolder", "--exclude=.stversions", "--exclude=.stignore",
+                "--exclude=**/.syncthing.*.tmp", "--exclude=**/~syncthing~*.tmp",
+                "--human-readable", "--", str(phone_source) + "/", str(phone_destination) + "/",
+            ]
+            # Never add --delete, --remove-source-files, --inplace, or a shell.
+            try:
+                command_runner(args, check=True, capture_output=True, text=True, timeout=900)
+            except (OSError, subprocess.SubprocessError) as exc:
+                raise ArchiveError("An archive copy failed; the next scheduled run can safely retry.") from exc
         results.append({"role_id": role_id, "status": "completed",
+                        "phone_folders": len(phone_folders),
                         "duration_seconds": max(0.0, monotonic() - started)})
     return {"status": "completed", "mappings": results}
 

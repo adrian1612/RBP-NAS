@@ -33,7 +33,7 @@ def _config(path, mappings):
 def setup_archive(tmp_path, monkeypatch):
     global TEST_ROOT
     TEST_ROOT = tmp_path / "role"
-    (TEST_ROOT / "sync" / "familyphoto").mkdir(parents=True)
+    (TEST_ROOT / "sync" / "familyphoto" / "phone-a").mkdir(parents=True)
     monkeypatch.setattr(archive, "StorageRoleRegistry", FakeRoles)
     config = _config(tmp_path / "archive.json", [{
         "role_id": "family-photos",
@@ -71,6 +71,12 @@ def test_archive_uses_first_copy_semantics_and_never_deletes_or_overwrites(setup
     assert "--ignore-existing" in args
     assert "--no-links" in args
     assert "--exclude=**/~syncthing~*.tmp" in args
+    assert "--exclude=.stversions" in args
+    assert "--exclude=.stignore" in args
+    assert "--no-devices" in args
+    assert "--no-specials" in args
+    assert args[-2].endswith("/phone-a/")
+    assert result["mappings"][0]["phone_folders"] == 1
     assert "--partial-dir=.rbp-nas-partial" in args
     assert not any(arg in {"--delete", "--delete-excluded", "--remove-source-files", "--inplace"} for arg in args)
     assert (setup_archive[0].parent / "role" / "archive" / "familyphoto").is_dir()
@@ -161,3 +167,44 @@ def test_archive_lock_refuses_symlink(tmp_path):
     with pytest.raises(archive.ArchiveError, match="unavailable or unsafe"):
         with archive._archive_lock(lock):
             pass
+
+
+
+def test_archive_discovers_only_immediate_real_phone_directories(setup_archive):
+    config, mountinfo, roles = setup_archive
+    (TEST_ROOT / "sync" / "familyphoto" / "phone-b").mkdir()
+    (TEST_ROOT / "sync" / "familyphoto" / "loose-root-file.jpg").write_text("ignored")
+    outside = config.parent / "outside-phone"
+    outside.mkdir()
+    (TEST_ROOT / "sync" / "familyphoto" / "linked-phone").symlink_to(outside, target_is_directory=True)
+    calls = []
+    result = archive.run_archive(config, roles, mountinfo_path=mountinfo, command_runner=_runner(calls))
+    rsync_calls = [call for call in calls if call[0][0] == archive.RSYNC]
+    assert len(rsync_calls) == 2
+    assert result["mappings"][0]["phone_folders"] == 2
+    assert all("linked-phone" not in call[0][-2] for call in rsync_calls)
+
+
+@pytest.mark.parametrize(("denied_path", "message"), [
+    ("source", "cannot read or traverse the source"),
+    ("destination", "cannot write to or traverse the archive"),
+])
+def test_archive_refuses_to_run_when_service_account_lacks_directory_access(
+        setup_archive, monkeypatch, denied_path, message):
+    config, mountinfo, roles = setup_archive
+    from pathlib import Path
+    source = TEST_ROOT / "sync" / "familyphoto"
+    destination = TEST_ROOT / "archive" / "familyphoto"
+    denied = source if denied_path == "source" else destination
+    real_access = archive.os.access
+
+    def access(path, mode, *, effective_ids=False):
+        if Path(path) == denied:
+            return False
+        return real_access(path, mode, effective_ids=effective_ids)
+
+    monkeypatch.setattr(archive.os, "access", access)
+    calls = []
+    with pytest.raises(archive.ArchiveError, match=message):
+        archive.run_archive(config, roles, mountinfo_path=mountinfo, command_runner=_runner(calls))
+    assert len(calls) == 1

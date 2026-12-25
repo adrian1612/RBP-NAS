@@ -2,7 +2,7 @@ from pathlib import Path
 import re
 
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 
 
 def test_archive_service_template_is_unprivileged_and_hardened():
@@ -26,3 +26,19 @@ def test_archive_timer_runs_every_five_minutes_but_is_not_implicitly_enabled():
     assert "OnUnitActiveSec=5min" in content
     assert "Persistent=true" in content
     assert "Unit=rbp-nas-archive.service" in content
+
+
+
+def test_archive_templates_render_for_selected_service_identity():
+    import sys
+    sys.path.insert(0, str(ROOT))
+    from installer.identity import ServiceIdentity, render_systemd_unit
+
+    identity = ServiceIdentity("admin", 1000, 1000, "admin")
+    for name in ("rbp-nas-archive.service.in",):
+        template = (ROOT / "deploy" / name).read_text()
+        rendered = render_systemd_unit(template, identity, "/opt/rbp-nas")
+        assert "@NAS_" not in rendered
+        assert "User=admin" in rendered
+        assert "Group=admin" in rendered
+        assert "/opt/rbp-nas/backend/.venv/bin/python" in rendered

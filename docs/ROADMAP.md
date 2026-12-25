@@ -127,7 +127,7 @@ Add the non-destructive photo/video archive workflow:
 - Point PiGallery2 at the archive dataset only after initial population and a separately confirmed, reversible library switch.
 - Test source deletion, same-path source modification, duplicate runs, interrupted transfers, missing/wrong drive, temporary files, and low-resource scheduling.
 
-Initial implementation: `backend/app/services/archive.py` now contains a one-shot, unprivileged archive worker with private explicit mappings, UUID/major:minor mount verification, same-filesystem path checks, symlink/path-overlap refusal, and rsync first-copy semantics. Automated tests cover the safety boundary and failure handling. Still required before release: five-minute systemd timer/service integration, a safe mapping setup/preview workflow, persistent run status/metrics, Syncthing quiescence/stability policy, PiGallery2 archive-library migration, and hardware validation on spare media. A process lock now prevents overlapping worker invocations.
+Initial implementation: `backend/app/services/archive.py` contains a one-shot, unprivileged archive worker with private explicit parent-folder mappings, UUID/major:minor mount verification, same-filesystem path checks, symlink/path-overlap refusal, automatic immediate phone-subdirectory discovery, effective service-account access checks, Syncthing metadata/temp exclusions, rsync first-copy semantics, and a private process lock. Automated tests cover discovery, permission denial, retention, and failure handling. Still required before release: five-minute systemd timer/service integration, a safe mapping setup/preview workflow, persistent run status/metrics, Syncthing quiescence/stability policy, PiGallery2 archive-library migration, and hardware validation on spare media.
 
 ### Tailscale
 
@@ -243,7 +243,7 @@ Installer progress: read-only preflight, explicit Debian prerequisites, verified
 
 ### First-run security and OS prerequisite milestone
 
-- Implemented: `installer/packages.py` checks the fixed core package set (`python3`, `python3-venv`, `sudo`, `util-linux`, `systemd`) and installs only missing packages after an exact owner confirmation. Apt is invoked with `--no-upgrade` and `--no-install-recommends`; no package removals or optional integration installs are performed.
+- Implemented: `installer/packages.py` checks the fixed core package set (`python3`, `python3-venv`, `sudo`, `util-linux`, `systemd`, `rsync`) and installs only missing packages after an exact owner confirmation. Apt is invoked with `--no-upgrade` and `--no-install-recommends`; no package removals or optional integration installs are performed.
 - Implemented: read-only preflight checks the installed package state and blocks installation while prerequisites are missing.
 - Implemented: `GET /api/session` reports whether first-run setup is required. The frontend now presents a create-password screen when no administrator credential exists.
 - Implemented: `POST /api/setup` is CSRF-protected and one-time, enforces matching passwords of at least 12 characters, stores only a salted PBKDF2-HMAC-SHA256 digest (600,000 iterations) in service-owned `/var/lib/rbp-nas/auth.json` with mode 0600, and signs the owner in after success.

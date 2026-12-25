@@ -138,7 +138,7 @@ def collect_preflight(
         checks.append(result("package_manager", "Package manager", "fail", "apt-get was not found; the initial installer requires the Debian package manager."))
 
     dpkg_query = which_fn("dpkg-query")
-    required_packages = ("python3", "python3-venv", "sudo", "util-linux", "systemd")
+    required_packages = ("python3", "python3-venv", "sudo", "util-linux", "systemd", "rsync")
     if dpkg_query:
         missing_packages = []
         package_probe_failed = False
@@ -156,10 +156,10 @@ def collect_preflight(
             ))
         else:
             checks.append(result("os_prerequisites", "OS prerequisites", "pass",
-                                 "Python venv, sudo, util-linux, and systemd prerequisites are installed."))
+                                 "Python venv, sudo, util-linux, systemd, and rsync prerequisites are installed."))
     else:
         checks.append(result("os_prerequisites", "OS prerequisites", "fail",
-                             "dpkg-query is unavailable; verify/install python3, python3-venv, sudo, util-linux, and systemd."))
+                             "dpkg-query is unavailable; verify/install python3, python3-venv, sudo, util-linux, systemd, and rsync."))
 
     memory = read_memory_bytes(proc / "meminfo")
     if memory is None:

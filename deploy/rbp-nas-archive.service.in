@@ -1,0 +1,32 @@
+[Unit]
+Description=RBP-NAS Non-destructive Photo Archive
+Documentation=https://github.com/adrian1612/RBP-NAS
+After=local-fs.target
+Wants=local-fs.target
+
+[Service]
+Type=oneshot
+User=@NAS_USER@
+Group=@NAS_GROUP@
+WorkingDirectory=@NAS_APP_DIR@/backend
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=NAS_ARCHIVE_CONFIG=/etc/rbp-nas/archive.json
+Environment=NAS_ROLE_REGISTRY_PATH=/var/lib/rbp-nas/storage-roles.json
+ExecStart=@NAS_APP_DIR@/backend/.venv/bin/python -m app.services.archive
+TimeoutStartSec=15min
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectHome=read-only
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+
+[Install]
+# Deliberately not enabled by the installer. The archive timer is enabled
+# only after an owner-approved mapping and service-account permission check.

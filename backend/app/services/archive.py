@@ -3,11 +3,13 @@
 The worker never modifies Syncthing or deletes/overwrites archive files. It requires
 an exact mounted role target whose kernel major:minor matches the registered UUID.
 """
+import fcntl
 import json
 import os
 import stat
 import subprocess
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 from .roles import StorageRoleRegistry, parse_mountinfo
@@ -130,9 +132,48 @@ def _verify_role(role, mountinfo, inventory):
     return record["major_minor"]
 
 
+@contextmanager
+def _archive_lock(path):
+    """Hold a process-wide non-blocking lock for the full archive run."""
+    target = Path(path)
+    if not target.is_absolute():
+        raise ArchiveError("Archive lock path must be absolute.")
+    parent = target.parent
+    try:
+        parent_info = parent.lstat()
+        if not stat.S_ISDIR(parent_info.st_mode) or stat.S_ISLNK(parent_info.st_mode):
+            raise ArchiveError("Archive lock directory is unsafe.")
+        fd = os.open(target, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
+                     | getattr(os, "O_CLOEXEC", 0), 0o600)
+    except ArchiveError:
+        raise
+    except OSError as exc:
+        raise ArchiveError("Archive lock is unavailable or unsafe.") from exc
+    try:
+        info = os.fstat(fd)
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+                or stat.S_IMODE(info.st_mode) & 0o077):
+            raise ArchiveError("Archive lock type, ownership, or permissions are unsafe.")
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise ArchiveError("An archive run is already in progress; this run was skipped.") from exc
+        yield
+    finally:
+        os.close(fd)
+
+
 def run_archive(config_path, role_registry_path, *, mountinfo_path="/proc/1/mountinfo",
-                command_runner=subprocess.run, monotonic=time.monotonic):
-    """Run all configured mappings once. Existing destination paths are immutable."""
+                command_runner=subprocess.run, monotonic=time.monotonic, lock_path=None):
+    """Run all mappings once, refusing concurrent workers; archive paths remain immutable."""
+    default_lock = Path(role_registry_path).parent / "archive.lock"
+    with _archive_lock(lock_path or default_lock):
+        return _run_archive_locked(config_path, role_registry_path, mountinfo_path=mountinfo_path,
+                                   command_runner=command_runner, monotonic=monotonic)
+
+
+def _run_archive_locked(config_path, role_registry_path, *, mountinfo_path,
+                        command_runner, monotonic):
     mappings = _read_config(config_path)
     roles = StorageRoleRegistry(role_registry_path).list()
     role_by_id = {item["role_id"]: item for item in roles}

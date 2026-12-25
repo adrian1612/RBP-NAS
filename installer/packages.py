@@ -15,7 +15,7 @@ APT_GET = "/usr/bin/apt-get"
 DPKG_QUERY = "/usr/bin/dpkg-query"
 COMMAND_TIMEOUT = 1200
 CONFIRMATION = "INSTALL RBP-NAS OS PREREQUISITES"
-REQUIRED_PACKAGES = ("python3", "python3-venv", "sudo", "util-linux", "systemd")
+REQUIRED_PACKAGES = ("python3", "python3-venv", "sudo", "util-linux", "systemd", "rsync")
 
 
 class PackageInstallError(RuntimeError):

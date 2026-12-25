@@ -112,7 +112,7 @@ These are pure preparation functions, not an installer: they do not write `/etc`
 
 ## 10. Deployment bundle and build boundary
 
-The CI workflow now builds the React frontend on GitHub Actions and packages a minimal deployment archive with the backend application, runtime Python requirements, reviewed privileged helpers, parameterized systemd unit, installer tools, documentation, and prebuilt `frontend/dist`. The Raspberry Pi therefore does not need Node.js/npm or a memory-intensive Vite build during installation.
+The CI workflow now builds the React frontend on GitHub Actions and packages a minimal deployment archive with the backend application, runtime Python requirements, reviewed privileged helpers, parameterized dashboard systemd unit, archive service/timer templates, installer tools, documentation, and prebuilt `frontend/dist`. The archive templates are currently source artifacts only; installer candidate staging, validation, activation gating, and rollback integration remain pending. The Raspberry Pi therefore does not need Node.js/npm or a memory-intensive Vite build during installation.
 
 The package builder is `installer/package.py`. It requires the CI-built frontend, rejects missing required inputs and symbolic links, excludes Git metadata, virtual environments, Node modules, caches, and tests, and writes a manifest containing the product version and exact source commit. It also emits a SHA-256 checksum file. CI uploads the deployment archive as a short-lived workflow artifact for verification; this is not yet a versioned GitHub Release or a public installer download URL. The release pipeline must publish immutable versioned archives and their checksums before the one-command install entry point is announced.
 

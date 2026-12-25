@@ -143,3 +143,21 @@ def test_mapping_rejects_path_traversal(setup_archive):
     with pytest.raises(archive.ArchiveError, match="unsafe path"):
         archive.run_archive(config, roles, mountinfo_path=mountinfo,
                             command_runner=_runner([]))
+
+
+def test_archive_lock_prevents_overlapping_runs(tmp_path):
+    lock = tmp_path / "archive.lock"
+    with archive._archive_lock(lock):
+        with pytest.raises(archive.ArchiveError, match="already in progress"):
+            with archive._archive_lock(lock):
+                pass
+
+
+def test_archive_lock_refuses_symlink(tmp_path):
+    lock_target = tmp_path / "real.lock"
+    lock_target.write_text("", encoding="utf-8")
+    lock = tmp_path / "archive.lock"
+    lock.symlink_to(lock_target)
+    with pytest.raises(archive.ArchiveError, match="unavailable or unsafe"):
+        with archive._archive_lock(lock):
+            pass

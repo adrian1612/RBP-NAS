@@ -15,6 +15,8 @@ REQUIRED_PATHS = (
     "backend/helpers/rbp-nas-storage",
     "backend/helpers/rbp-nas-samba",
     "deploy/rbp-nas.service.in",
+    "deploy/rbp-nas-archive.service.in",
+    "deploy/rbp-nas-archive.timer.in",
     "frontend/dist",
     "docs",
     "installer",

@@ -188,6 +188,8 @@ def test_archive_discovers_only_immediate_real_phone_directories(setup_archive):
 @pytest.mark.parametrize(("denied_path", "message"), [
     ("source", "cannot read or traverse the source"),
     ("destination", "cannot write to or traverse the archive"),
+    ("source-child", "cannot read or traverse the source"),
+    ("destination-child", "cannot write to or traverse the archive"),
 ])
 def test_archive_refuses_to_run_when_service_account_lacks_directory_access(
         setup_archive, monkeypatch, denied_path, message):
@@ -195,7 +197,12 @@ def test_archive_refuses_to_run_when_service_account_lacks_directory_access(
     from pathlib import Path
     source = TEST_ROOT / "sync" / "familyphoto"
     destination = TEST_ROOT / "archive" / "familyphoto"
-    denied = source if denied_path == "source" else destination
+    denied = {
+        "source": source,
+        "destination": destination,
+        "source-child": source / "phone-a",
+        "destination-child": destination / "phone-a",
+    }[denied_path]
     real_access = archive.os.access
 
     def access(path, mode, *, effective_ids=False):

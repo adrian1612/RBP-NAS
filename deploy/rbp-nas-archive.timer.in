@@ -1,0 +1,12 @@
+[Unit]
+Description=Run the RBP-NAS photo archive every five minutes
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=5min
+Persistent=true
+Unit=rbp-nas-archive.service
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

@@ -34,8 +34,14 @@ def _read_config(path):
         raise ArchiveError("Archive configuration is unavailable or unsafe.") from exc
     try:
         info = os.fstat(fd)
-        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
-                or stat.S_IMODE(info.st_mode) & 0o077 or info.st_size > MAX_CONFIG_BYTES):
+        mode = stat.S_IMODE(info.st_mode)
+        service_owned = info.st_uid == os.geteuid() and not mode & 0o077
+        service_groups = set(os.getgroups()) | {os.getegid()}
+        root_managed = (
+            info.st_uid == 0 and mode == 0o640 and info.st_gid in service_groups
+        )
+        if (not stat.S_ISREG(info.st_mode) or not (service_owned or root_managed)
+                or info.st_size > MAX_CONFIG_BYTES):
             raise ArchiveError("Archive configuration type, ownership, permissions, or size are unsafe.")
         with os.fdopen(fd, "r", encoding="utf-8", closefd=False) as handle:
             data = json.load(handle)
@@ -161,7 +167,6 @@ def _archive_lock(path):
         yield
     finally:
         os.close(fd)
-
 
 
 def _phone_directories(source):

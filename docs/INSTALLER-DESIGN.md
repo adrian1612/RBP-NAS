@@ -196,7 +196,7 @@ This step is **not a runnable NAS installation**. It does not install Python run
 - Generates a persistent random Flask secret in `/etc/rbp-nas/rbp-nas.env`, sets the registration registry to `/var/lib/rbp-nas/registrations.json`, and creates that state directory owned by the selected service account. The environment file is root-owned, group-readable by the selected primary group, and mode 0640; the runtime manifest is mode 0600.
 - Keeps the administrator password unset. The runtime exports `NAS_AUTH_FILE=/var/lib/rbp-nas/auth.json`; the first-run browser setup stores a salted PBKDF2-HMAC-SHA256 hash there with mode 0600, owned by the selected service account. The plaintext password is never written to disk or logged.
 
-The runtime phase installs Python packages from the configured package index but does not install Debian packages such as `python3-venv`, `sudo`, Samba, or filesystem drivers. The host must already provide `python3-venv`, `runuser`, Python 3, and network access to the configured Python package index. Package versions are constrained by the current requirements ranges, not fully lockfile-pinned. A failed pip or manifest operation cleans only the temporary runtime created by that invocation; a process crash can leave a clearly named staging directory for manual review.
+The runtime phase installs Python packages from the configured package index but does not install Debian packages such as `python3-venv`, `sudo`, `rsync`, Samba, or filesystem drivers. The host must already provide `python3-venv`, `runuser`, Python 3, and network access to the configured Python package index. Package versions are constrained by the current requirements ranges, not fully lockfile-pinned. A failed pip or manifest operation cleans only the temporary runtime created by that invocation; a process crash can leave a clearly named staging directory for manual review.
 
 ## 18. Final configuration candidates (validated, inactive)
 
@@ -233,6 +233,7 @@ The browser obtains a CSRF token from `GET /api/session`. When no administrator 
 - `sudo`
 - `util-linux` (including `runuser`, `nsenter`, `findmnt`, and block-device tools)
 - `systemd` (including `systemd-analyze`)
+- `rsync` (required by the non-destructive media archive worker)
 
 Run the checker from the repository root:
 

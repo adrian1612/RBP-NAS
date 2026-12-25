@@ -28,6 +28,8 @@ def make_package_root(tmp_path):
         "backend/helpers/rbp-nas-storage",
         "backend/helpers/rbp-nas-samba",
         "deploy/rbp-nas.service.in",
+        "deploy/rbp-nas-archive.service.in",
+        "deploy/rbp-nas-archive.timer.in",
         "docs/README.md",
         "installer/preflight.py",
         "installer/identity.py",
@@ -51,6 +53,8 @@ def test_builds_deployment_archive_with_manifest_and_checksum(tmp_path):
         names = archive.getnames()
         assert "rbp-nas/frontend/dist/index.html" in names
         assert "rbp-nas/backend/requirements.txt" in names
+        assert "rbp-nas/deploy/rbp-nas-archive.service.in" in names
+        assert "rbp-nas/deploy/rbp-nas-archive.timer.in" in names
         manifest = json.load(archive.extractfile("rbp-nas/manifest.json"))
     assert manifest == {
         "product": "RBP-NAS",

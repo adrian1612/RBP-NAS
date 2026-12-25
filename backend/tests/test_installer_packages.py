@@ -88,7 +88,7 @@ def test_preflight_blocks_missing_core_os_packages(tmp_path):
     (proc / "device-tree/model").write_bytes(b"Raspberry Pi 4 Model B\\0")
     def command(argv, timeout=3):
         if argv[0].endswith("dpkg-query"):
-            return SimpleNamespace(returncode=0, stdout="not-installed" if argv[-1] == "python3-venv" else "installed")
+            return SimpleNamespace(returncode=0, stdout="not-installed" if argv[-1] == "rsync" else "installed")
         return SimpleNamespace(returncode=0, stdout="")
     report = preflight.collect_preflight(
         system_root=root, proc_root=proc, machine="aarch64",
@@ -98,7 +98,7 @@ def test_preflight_blocks_missing_core_os_packages(tmp_path):
     )
     item = next(item for item in report["checks"] if item["id"] == "os_prerequisites")
     assert item["status"] == "fail"
-    assert "python3-venv" in item["detail"]
+    assert "rsync" in item["detail"]
     assert report["can_install"] is False
 
 

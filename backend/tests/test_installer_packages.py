@@ -18,7 +18,7 @@ def test_package_status_reports_exact_missing_prerequisites(monkeypatch):
         return SimpleNamespace(returncode=0, stdout="installed" if package != "sudo" else "config-files")
     status = packages.package_status(runner=runner)
     assert status["missing"] == ["sudo"]
-    assert status["installed"] == ["python3", "python3-venv", "util-linux", "systemd"]
+    assert status["installed"] == ["python3", "python3-venv", "util-linux", "systemd", "rsync"]
 
 
 def test_install_requires_exact_confirmation_and_root(monkeypatch):
@@ -43,8 +43,8 @@ def test_install_only_missing_packages_without_upgrades(monkeypatch):
             assert "--no-upgrade" in command
             assert "--no-remove" in command
             assert "--no-install-recommends" in command
-            assert command[-1] == "sudo"
-            installed.add("sudo")
+            assert command[-2:] == ["sudo", "rsync"]
+            installed.update({"sudo", "rsync"})
             assert kwargs["env"]["DEBIAN_FRONTEND"] == "noninteractive"
             return SimpleNamespace(returncode=0, stdout="")
         raise AssertionError(command)

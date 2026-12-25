@@ -232,6 +232,7 @@ def _run_archive_locked(config_path, role_registry_path, *, mountinfo_path,
             phone_rel = _safe_relative(phone_name)
             phone_source = _check_tree_path(root, source_rel / phone_rel)
             phone_destination = _check_tree_path(root, destination_rel / phone_rel, create=True)
+            _check_archive_permissions(phone_source, phone_destination)
             args = [
                 RSYNC, "--recursive", "--no-links", "--no-devices", "--no-specials",
                 "--times", "--ignore-existing", "--partial-dir=.rbp-nas-partial",

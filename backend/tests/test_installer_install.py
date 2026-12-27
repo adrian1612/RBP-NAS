@@ -100,6 +100,9 @@ def test_confirmed_stage_contains_candidates_but_does_not_touch_host(tmp_path, m
     assert "User=admin" in (destination / "candidates/rbp-nas.service").read_text()
     assert json.loads((destination / "candidates/identity.json").read_text()) == {"username": "admin"}
     assert "rbp-nas-storage" in (destination / "candidates/rbp-nas.sudoers").read_text()
+    assert "User=admin" in (destination / "candidates/rbp-nas-archive.service").read_text()
+    assert (destination / "candidates/rbp-nas-archive.timer").is_file()
+    assert "OnUnitActiveSec=5min" in (destination / "candidates/rbp-nas-archive.timer").read_text()
 
 
 def test_existing_staging_destination_is_never_overwritten(tmp_path):
@@ -129,6 +132,8 @@ def test_identical_archive_staging_rerun_is_a_verified_no_op(tmp_path, monkeypat
     assert second["state"] == "staging-already-current"
     assert second["package"]["staging_directory"] == str(destination / "package")
     assert (Path(second["package"]["staging_directory"]) / "rbp-nas/backend/run.py").is_file()
+    assert (destination / "candidates/rbp-nas-archive.service").is_file()
+    assert (destination / "candidates/rbp-nas-archive.timer").is_file()
     assert second["host_modified"] is False
 
 

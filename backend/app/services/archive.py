@@ -346,16 +346,16 @@ def preflight_archive_mappings(mappings, role_registry_path, *, mountinfo_path="
         destination_rel = _safe_relative(mapping["destination"])
         if _paths_overlap(source_rel, destination_rel):
             raise ArchiveError("Archive source and destination must be separate, non-overlapping directories.")
-        for mapped_role_id, mapped_path in mapped_paths:
-            if mapped_role_id == role_id and (
-                    _paths_overlap(source_rel, mapped_path) or _paths_overlap(destination_rel, mapped_path)):
-                raise ArchiveError("Archive mappings cannot contain overlapping source or destination trees.")
-        mapped_paths.extend(((role_id, source_rel), (role_id, destination_rel)))
         source_key, destination_key = (role_id, str(source_rel)), (role_id, str(destination_rel))
         if source_key in seen_sources or destination_key in seen_destinations:
             raise ArchiveError("Archive mappings cannot reuse a source or destination within the same storage role.")
         seen_sources.add(source_key)
         seen_destinations.add(destination_key)
+        for mapped_role_id, mapped_path in mapped_paths:
+            if mapped_role_id == role_id and (
+                    _paths_overlap(source_rel, mapped_path) or _paths_overlap(destination_rel, mapped_path)):
+                raise ArchiveError("Archive mappings cannot contain overlapping source or destination trees.")
+        mapped_paths.extend(((role_id, source_rel), (role_id, destination_rel)))
         _verify_role(role, mountinfo, inventory)
         root = Path(role["service_path"])
         source = _check_tree_path(root, source_rel)

@@ -11,7 +11,7 @@ def test_archive_service_template_is_unprivileged_and_hardened():
     assert "User=@NAS_USER@" in content
     assert "Group=@NAS_GROUP@" in content
     assert "ExecStart=@NAS_APP_DIR@/backend/.venv/bin/python -m app.services.archive" in content
-    assert "NAS_ARCHIVE_CONFIG=/etc/rbp-nas/archive.json" in content
+    assert "NAS_ARCHIVE_CONFIG=/var/lib/rbp-nas/archive.json" in content
     assert "NAS_ROLE_REGISTRY_PATH=/var/lib/rbp-nas/storage-roles.json" in content
     for setting in ("NoNewPrivileges=yes", "PrivateTmp=yes", "ProtectSystem=full",
                     "ProtectHome=read-only", "ProtectKernelTunables=yes",

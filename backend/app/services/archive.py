@@ -283,6 +283,15 @@ if __name__ == "__main__":
     raise SystemExit(main())
 
 
+def _require_effective_access(path, mode, message):
+    try:
+        allowed = os.access(path, mode, effective_ids=True)
+    except (OSError, TypeError, NotImplementedError) as exc:
+        raise ArchiveError("Unable to verify archive service-account permissions.") from exc
+    if not allowed:
+        raise ArchiveError(message)
+
+
 def _preflight_destination_parent(root, relative):
     """Find the nearest existing safe destination directory without creating anything."""
     root = Path(root)
@@ -350,17 +359,22 @@ def preflight_archive_mappings(mappings, role_registry_path, *, mountinfo_path="
         _verify_role(role, mountinfo, inventory)
         root = Path(role["service_path"])
         source = _check_tree_path(root, source_rel)
-        source_access = os.access(source, os.R_OK | os.X_OK, effective_ids=True)
-        if not source_access:
-            raise ArchiveError("The archive service account cannot read or traverse the source directory.")
+        _require_effective_access(
+            source, os.R_OK | os.X_OK,
+            "The archive service account cannot read or traverse the source directory.",
+        )
         phone_folders = _phone_directories(source)
         for phone_name in phone_folders:
             phone_source = _check_tree_path(root, source_rel / _safe_relative(phone_name))
-            if not os.access(phone_source, os.R_OK | os.X_OK, effective_ids=True):
-                raise ArchiveError("The archive service account cannot read or traverse a phone source directory.")
+            _require_effective_access(
+                phone_source, os.R_OK | os.X_OK,
+                "The archive service account cannot read or traverse a phone source directory.",
+            )
         writable_target = _preflight_destination_parent(root, destination_rel)
-        if not os.access(writable_target, os.W_OK | os.X_OK, effective_ids=True):
-            raise ArchiveError("The archive service account cannot create or write the archive destination.")
+        _require_effective_access(
+            writable_target, os.W_OK | os.X_OK,
+            "The archive service account cannot create or write the archive destination.",
+        )
         results.append({
             "role_id": role_id,
             "status": "ready",

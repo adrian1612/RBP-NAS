@@ -284,3 +284,13 @@ def test_archive_preflight_rejects_duplicate_source_or_destination(setup_archive
             mappings, roles, mountinfo_path=mountinfo,
             command_runner=_runner([]),
         )
+
+
+def test_archive_refuses_overlapping_trees_across_mappings(setup_archive):
+    config, mountinfo, roles = setup_archive
+    _config(config, [
+        {"role_id": "family-photos", "source": "sync/familyphoto", "destination": "archive/familyphoto"},
+        {"role_id": "family-photos", "source": "archive", "destination": "backup"},
+    ])
+    with pytest.raises(archive.ArchiveError, match="overlapping source or destination"):
+        archive.run_archive(config, roles, mountinfo_path=mountinfo, command_runner=_runner([]))

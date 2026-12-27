@@ -4,6 +4,8 @@ import os
 import re
 import secrets
 import subprocess
+import threading
+import time
 from datetime import timedelta
 from functools import wraps
 
@@ -17,6 +19,9 @@ from .authorization import permission_required, permissions_for_role, role_for_s
 from .services.dependencies import DependencyRegistryError, ServiceDependencyRegistry
 from .services.operations import OperationJournal, OperationJournalError
 from .services.syncthing import SyncthingConfigError, inspect_syncthing_config
+from .services.archive import ArchiveError
+from .services import archive as archive_worker
+from .services.archive_config import ArchiveConfigStore, ArchiveConfigStoreError, validate_mappings as validate_archive_mappings
 from .services.roles import (
     RoleConflict, RoleRegistryError, RoleValidationError, StorageRoleRegistry, parse_mountinfo, verify_role_backing,
 )
@@ -41,6 +46,7 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
         NAS_DEPENDENCY_REGISTRY_PATH=os.environ.get("NAS_DEPENDENCY_REGISTRY_PATH"),
         NAS_OPERATION_JOURNAL_PATH=os.environ.get("NAS_OPERATION_JOURNAL_PATH"),
         NAS_SYNCTHING_CONFIG_PATH=os.environ.get("NAS_SYNCTHING_CONFIG_PATH"),
+        NAS_ARCHIVE_CONFIG_PATH=os.environ.get("NAS_ARCHIVE_CONFIG_PATH", "/var/lib/rbp-nas/archive.json"),
         NAS_ADMIN_PASSWORD=os.environ.get("NAS_ADMIN_PASSWORD"),
         NAS_AUTH_FILE=os.environ.get("NAS_AUTH_FILE", str(Path(app.instance_path) / "auth.json")),
         SESSION_COOKIE_HTTPONLY=True,
@@ -62,6 +68,9 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
         Path(configured_registry_path or os.path.join(app.instance_path, "registrations.json")).with_name("operations.json")
     )
     operation_journal = OperationJournal(operation_path)
+    archive_config_store = ArchiveConfigStore(app.config["NAS_ARCHIVE_CONFIG_PATH"])
+    archive_previews = {}
+    archive_preview_lock = threading.Lock()
     try:
         recovered = operation_journal.recover_interrupted()
         if recovered:
@@ -378,6 +387,91 @@ def create_app(drive_provider=None, registry_path=None, config=None, storage_run
             return jsonify({"error": "Logical storage roles are temporarily unavailable."}), 503
         except DriveDiscoveryError:
             return jsonify({"error": "Drive discovery is temporarily unavailable."}), 503
+
+    @app.get("/api/integrations/archive")
+    @login_required
+    @permission_required("integrations.read")
+    def archive_integration():
+        try:
+            roles = role_registry.list()
+            stored_mappings = archive_config_store.read()
+            mappings = validate_archive_mappings(stored_mappings, roles) if stored_mappings else []
+            return jsonify({
+                "configured": bool(mappings),
+                "mappings": mappings,
+                "roles": [{"role_id": item["role_id"], "name": item["name"],
+                           "uuid": item["uuid"], "filesystem": item["filesystem"]}
+                          for item in roles],
+                "scheduler_enabled_by_installer": False,
+            })
+        except (ArchiveConfigStoreError, RoleRegistryError):
+            app.logger.exception("Archive mapping configuration could not be read")
+            return jsonify({"error": "Archive mapping configuration is unavailable or unsafe."}), 503
+
+    @app.post("/api/integrations/archive/preview")
+    @login_required
+    @csrf_required
+    @permission_required("archive.manage")
+    def preview_archive_mappings():
+        payload = request.get_json(silent=True)
+        if not isinstance(payload, dict) or set(payload) != {"mappings"}:
+            return jsonify({"error": "Provide a JSON object containing only mappings."}), 400
+        try:
+            mappings = validate_archive_mappings(payload["mappings"], role_registry.list())
+            preflight = archive_worker.preflight_archive_mappings(
+                mappings, role_registry.path, mountinfo_path=app.config["NAS_MOUNTINFO_PATH"],
+            )
+        except (ArchiveConfigStoreError, ArchiveError, RoleRegistryError) as exc:
+            return jsonify({"error": str(exc), "ready": False}), 409
+        preview_id = secrets.token_urlsafe(32)
+        with archive_preview_lock:
+            archive_previews.clear()
+            archive_previews[preview_id] = {
+                "mappings": mappings,
+                "created_at": time.monotonic(),
+            }
+        session["archive_preview_id"] = preview_id
+        return jsonify({
+            "preview_id": preview_id,
+            "mappings": mappings,
+            "preflight": preflight,
+            "expires_in_seconds": 300,
+            "scheduler_enabled": False,
+        })
+
+    @app.post("/api/integrations/archive/confirm")
+    @login_required
+    @csrf_required
+    @permission_required("archive.manage")
+    def confirm_archive_mappings():
+        payload = request.get_json(silent=True)
+        preview_id = payload.get("preview_id") if isinstance(payload, dict) and set(payload) == {"preview_id"} else None
+        if (not isinstance(preview_id, str) or not preview_id
+                or not hmac.compare_digest(session.get("archive_preview_id", ""), preview_id)):
+            return jsonify({"error": "A matching, unexpired archive preview is required."}), 409
+        with archive_preview_lock:
+            pending = archive_previews.get(preview_id)
+        if not pending or time.monotonic() - pending["created_at"] > 300:
+            session.pop("archive_preview_id", None)
+            return jsonify({"error": "Archive preview expired; create a new preview."}), 409
+        try:
+            mappings = validate_archive_mappings(pending["mappings"], role_registry.list())
+            preflight = archive_worker.preflight_archive_mappings(
+                mappings, role_registry.path, mountinfo_path=app.config["NAS_MOUNTINFO_PATH"],
+            )
+            saved = archive_config_store.write(mappings)
+        except (ArchiveConfigStoreError, ArchiveError, RoleRegistryError) as exc:
+            return jsonify({"error": str(exc), "saved": False}), 409
+        with archive_preview_lock:
+            archive_previews.pop(preview_id, None)
+        session.pop("archive_preview_id", None)
+        return jsonify({
+            "saved": True,
+            "mapping_count": saved["mapping_count"],
+            "preflight": preflight,
+            "scheduler_enabled": False,
+            "message": "Archive mappings saved. The five-minute timer remains disabled until a separately implemented activation gate verifies setup.",
+        })
 
     @app.get("/api/integrations/syncthing")
     @login_required

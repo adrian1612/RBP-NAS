@@ -46,6 +46,10 @@ def build_install_plan(archive_path, checksum_path=None, *, username="admin",
         template_file = Path(template_path) if template_path else Path(__file__).resolve().parents[1] / "deploy/rbp-nas.service.in"
         template = template_file.read_text(encoding="utf-8")
         rendered_unit = identity.render_systemd_unit(template, selected_identity, selected_app_dir)
+        archive_service_template = (Path(__file__).resolve().parents[1] / "deploy/rbp-nas-archive.service.in").read_text(encoding="utf-8")
+        archive_timer_template = (Path(__file__).resolve().parents[1] / "deploy/rbp-nas-archive.timer.in").read_text(encoding="utf-8")
+        rendered_archive_service = identity.render_systemd_unit(archive_service_template, selected_identity, selected_app_dir)
+        rendered_archive_timer = identity.render_systemd_unit(archive_timer_template, selected_identity, selected_app_dir)
         identity_json = identity.render_identity_config(selected_identity)
         sudoers_text = sudoers.render_sudoers_policy(selected_identity.username)
         archive_report = archive.verify_archive(
@@ -75,6 +79,8 @@ def build_install_plan(archive_path, checksum_path=None, *, username="admin",
             {"path": "/var/lib/rbp-nas/auth.json", "purpose": "salted administrator password hash"},
             {"path": "/opt/rbp-nas/backend/.venv", "purpose": "service-account Python runtime"},
             {"path": "/etc/systemd/system/rbp-nas.service", "purpose": "validated inactive dashboard service unit"},
+            {"path": "/etc/systemd/system/rbp-nas-archive.service", "purpose": "validated inactive non-destructive archive worker unit"},
+            {"path": "/etc/systemd/system/rbp-nas-archive.timer", "purpose": "validated inactive five-minute archive timer; not enabled"},
             {"path": "/var/lib/rbp-nas-installer-candidates/sudoers/rbp-nas", "purpose": "validated private inactive sudoers candidate"},
             {"path": "/usr/local/libexec/rbp-nas-storage", "purpose": "storage helper"},
             {"path": "/usr/local/libexec/rbp-nas-samba", "purpose": "Samba helper"},
@@ -82,6 +88,8 @@ def build_install_plan(archive_path, checksum_path=None, *, username="admin",
         "activation": "separately confirmed; no activation occurs during planning or candidate installation",
         "_candidates": {
             "systemd": rendered_unit,
+            "archive_service": rendered_archive_service,
+            "archive_timer": rendered_archive_timer,
             "identity": identity_json,
             "sudoers": sudoers_text,
             "identity_record": selected_identity,
@@ -151,6 +159,8 @@ def stage_install(plan, archive_path, destination, *, confirmation):
                     raise InstallPlanError("Existing staging tree contains an unsafe directory.")
             expected_candidates = {
                 "rbp-nas.service": plan["_candidates"]["systemd"].encode("utf-8"),
+                "rbp-nas-archive.service": plan["_candidates"]["archive_service"].encode("utf-8"),
+                "rbp-nas-archive.timer": plan["_candidates"]["archive_timer"].encode("utf-8"),
                 "identity.json": plan["_candidates"]["identity"].encode("utf-8"),
                 "rbp-nas.sudoers": plan["_candidates"]["sudoers"].encode("utf-8"),
             }
@@ -213,6 +223,8 @@ def stage_install(plan, archive_path, destination, *, confirmation):
         candidates = destination / "candidates"
         candidates.mkdir(mode=0o700)
         (candidates / "rbp-nas.service").write_text(plan["_candidates"]["systemd"], encoding="utf-8")
+        (candidates / "rbp-nas-archive.service").write_text(plan["_candidates"]["archive_service"], encoding="utf-8")
+        (candidates / "rbp-nas-archive.timer").write_text(plan["_candidates"]["archive_timer"], encoding="utf-8")
         (candidates / "identity.json").write_text(plan["_candidates"]["identity"], encoding="utf-8")
         (candidates / "rbp-nas.sudoers").write_text(plan["_candidates"]["sudoers"], encoding="utf-8")
         for path in candidates.iterdir():
@@ -248,6 +260,7 @@ def main(argv=None):
     parser.add_argument("--activation-confirm", help="Required exact phrase: ACTIVATE RBP-NAS SERVICES")
     parser.add_argument("--listen-address", default="127.0.0.1", help="Loopback by default; optionally bind to a specific private LAN or Tailscale interface IP.")
     parser.add_argument("--config-confirm", help="Required exact phrase: INSTALL RBP-NAS CONFIGURATION")
+    parser.add_argument("--archive-units-confirm", help="Required exact phrase: INSTALL RBP-NAS ARCHIVE UNITS")
     args = parser.parse_args(argv)
     try:
         plan = build_install_plan(
@@ -268,6 +281,8 @@ def main(argv=None):
             raise InstallPlanError("--install-config requires --provision-runtime.")
         if args.install_config and args.config_confirm != "INSTALL RBP-NAS CONFIGURATION":
             raise InstallPlanError("Explicit owner confirmation required: INSTALL RBP-NAS CONFIGURATION.")
+        if args.install_config and args.archive_units_confirm != "INSTALL RBP-NAS ARCHIVE UNITS":
+            raise InstallPlanError("Explicit owner confirmation required: INSTALL RBP-NAS ARCHIVE UNITS.")
         if args.activate and not args.install_config:
             raise InstallPlanError("--activate requires --install-config in the same verified installation run.")
         if args.activate and args.activation_confirm != activation.CONFIRMATION_PHRASE:
@@ -294,6 +309,11 @@ def main(argv=None):
                             confirmation=args.config_confirm,
                         )
                         print(json.dumps(configured, indent=2))
+                        archive_units = configuration.install_archive_unit_candidates(
+                            plan["_candidates"]["archive_service"], plan["_candidates"]["archive_timer"],
+                            confirmation=args.archive_units_confirm,
+                        )
+                        print(json.dumps(archive_units, indent=2))
                         if args.activate:
                             activated = activation.activate_services(
                                 username=plan["identity"]["username"],

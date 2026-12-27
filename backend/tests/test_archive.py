@@ -294,3 +294,17 @@ def test_archive_refuses_overlapping_trees_across_mappings(setup_archive):
     ])
     with pytest.raises(archive.ArchiveError, match="overlapping source or destination"):
         archive.run_archive(config, roles, mountinfo_path=mountinfo, command_runner=_runner([]))
+
+
+def test_archive_preflight_fails_closed_when_effective_access_cannot_be_checked(setup_archive, monkeypatch):
+    config, mountinfo, roles = setup_archive
+    mappings = json.loads(config.read_text(encoding="utf-8"))["mappings"]
+    def inaccessible(*_args, **_kwargs):
+        raise OSError("access check unavailable")
+    monkeypatch.setattr(archive.os, "access", inaccessible)
+    with pytest.raises(archive.ArchiveError, match="Unable to verify archive service-account permissions"):
+        archive.preflight_archive_mappings(
+            mappings, roles, mountinfo_path=mountinfo,
+            command_runner=_runner([]),
+        )
+    assert not (TEST_ROOT / "archive").exists()

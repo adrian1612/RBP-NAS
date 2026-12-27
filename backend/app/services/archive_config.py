@@ -37,16 +37,16 @@ def validate_mappings(mappings, roles):
             raise ArchiveConfigStoreError(str(exc)) from exc
         if _paths_overlap(source, destination):
             raise ArchiveConfigStoreError("Archive source and destination must be separate, non-overlapping directories.")
-        for mapped_role_id, mapped_path in mapped_paths:
-            if mapped_role_id == role_id and (
-                    _paths_overlap(source, mapped_path) or _paths_overlap(destination, mapped_path)):
-                raise ArchiveConfigStoreError("Archive mappings cannot contain overlapping source or destination trees.")
-        mapped_paths.extend(((role_id, source), (role_id, destination)))
         source_key, destination_key = (role_id, str(source)), (role_id, str(destination))
         if source_key in seen_sources or destination_key in seen_destinations:
             raise ArchiveConfigStoreError("Archive mappings cannot reuse a source or destination within the same storage role.")
         seen_sources.add(source_key)
         seen_destinations.add(destination_key)
+        for mapped_role_id, mapped_path in mapped_paths:
+            if mapped_role_id == role_id and (
+                    _paths_overlap(source, mapped_path) or _paths_overlap(destination, mapped_path)):
+                raise ArchiveConfigStoreError("Archive mappings cannot contain overlapping source or destination trees.")
+        mapped_paths.extend(((role_id, source), (role_id, destination)))
         normalized.append({"role_id": role_id, "source": str(source), "destination": str(destination)})
     return normalized
 

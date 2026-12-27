@@ -244,3 +244,43 @@ def test_root_managed_archive_config_rejects_unrelated_group(setup_archive, monk
     monkeypatch.setattr(archive.os, "getgroups", lambda: [1001])
     with pytest.raises(archive.ArchiveError, match="ownership, permissions"):
         archive._read_config(config)
+
+
+def test_archive_preflight_is_read_only_and_checks_service_account_access(setup_archive):
+    config, mountinfo, roles = setup_archive
+    mappings = json.loads(config.read_text(encoding="utf-8"))["mappings"]
+    result = archive.preflight_archive_mappings(
+        mappings, roles, mountinfo_path=mountinfo,
+        command_runner=_runner([]),
+    )
+    assert result["status"] == "ready"
+    assert result["mappings"][0]["phone_folders"] == 1
+    assert result["mappings"][0]["destination_parent_writable"] == "."
+    assert not (TEST_ROOT / "archive").exists()
+
+
+def test_archive_preflight_refuses_permission_denial_without_creating_destination(setup_archive, monkeypatch):
+    config, mountinfo, roles = setup_archive
+    mappings = json.loads(config.read_text(encoding="utf-8"))["mappings"]
+    real_access = archive.os.access
+    def access(path, mode, *, effective_ids=False):
+        if str(path) == str(TEST_ROOT):
+            return False
+        return real_access(path, mode, effective_ids=effective_ids)
+    monkeypatch.setattr(archive.os, "access", access)
+    with pytest.raises(archive.ArchiveError, match="cannot create or write"):
+        archive.preflight_archive_mappings(
+            mappings, roles, mountinfo_path=mountinfo,
+            command_runner=_runner([]),
+        )
+    assert not (TEST_ROOT / "archive").exists()
+
+
+def test_archive_preflight_rejects_duplicate_source_or_destination(setup_archive):
+    config, mountinfo, roles = setup_archive
+    mappings = json.loads(config.read_text(encoding="utf-8"))["mappings"] * 2
+    with pytest.raises(archive.ArchiveError, match="cannot reuse"):
+        archive.preflight_archive_mappings(
+            mappings, roles, mountinfo_path=mountinfo,
+            command_runner=_runner([]),
+        )

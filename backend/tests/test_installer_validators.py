@@ -121,3 +121,21 @@ def test_validator_rejects_candidate_outside_expected_directory(tmp_path, monkey
     outside.write_text("[Service]\n")
     with pytest.raises(validators.CandidateValidationError, match="designated"):
         validators.validate_systemd_candidate(outside)
+
+
+def test_systemd_timer_candidate_runs_same_fixed_validator(tmp_path, monkeypatch):
+    path = setup_candidate(tmp_path, monkeypatch, "systemd", "rbp-nas-archive.timer", "[Timer]\\n")
+    calls = []
+    monkeypatch.setattr(
+        validators.subprocess, "run",
+        lambda args, **kwargs: (calls.append(args) or SimpleNamespace(returncode=0, stdout="", stderr="")),
+    )
+    assert validators.validate_systemd_candidate(path)["valid"] is True
+    assert calls == [[validators.SYSTEMD_ANALYZE, "verify", str(path)]]
+
+
+def test_systemd_validator_rejects_unsupported_unit_suffix(tmp_path, monkeypatch):
+    path = setup_candidate(tmp_path, monkeypatch, "systemd", "rbp-nas.socket", "[Socket]\\n")
+    monkeypatch.setattr(validators.subprocess, "run", lambda *a, **k: pytest.fail("systemd-analyze must not run"))
+    with pytest.raises(validators.CandidateValidationError, match="Only reviewed"):
+        validators.validate_systemd_candidate(path)

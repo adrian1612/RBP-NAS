@@ -270,3 +270,87 @@ def main():
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+def _preflight_destination_parent(root, relative):
+    """Find the nearest existing safe destination directory without creating anything."""
+    root = Path(root)
+    try:
+        root_info = root.lstat()
+    except OSError as exc:
+        raise ArchiveError("The verified storage role path is unavailable.") from exc
+    if not stat.S_ISDIR(root_info.st_mode) or stat.S_ISLNK(root_info.st_mode):
+        raise ArchiveError("The storage role path is not a real directory.")
+    current = root
+    for part in relative.parts:
+        candidate = current / part
+        try:
+            info = candidate.lstat()
+        except FileNotFoundError:
+            break
+        except OSError as exc:
+            raise ArchiveError("Unable to inspect the archive destination path.") from exc
+        if (stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode)
+                or info.st_dev != root_info.st_dev):
+            raise ArchiveError("Archive destination must remain on the verified filesystem and contain no symlinks.")
+        current = candidate
+    return current
+
+
+def preflight_archive_mappings(mappings, role_registry_path, *, mountinfo_path="/proc/1/mountinfo",
+                               command_runner=subprocess.run):
+    """Read-only mapping and effective-account permission preflight.
+
+    This function never creates destination directories or writes the archive config.
+    """
+    if not isinstance(mappings, list) or not mappings or len(mappings) > 64:
+        raise ArchiveError("Archive preflight requires between 1 and 64 mappings.")
+    roles = StorageRoleRegistry(role_registry_path).list()
+    role_by_id = {item["role_id"]: item for item in roles}
+    try:
+        mountinfo = Path(mountinfo_path).read_text(encoding="utf-8")
+    except OSError as exc:
+        raise ArchiveError("Kernel mount information is unavailable.") from exc
+    inventory = _block_inventory(command_runner)
+    results = []
+    seen_sources, seen_destinations = set(), set()
+    for mapping in mappings:
+        if not isinstance(mapping, dict) or set(mapping) != {"role_id", "source", "destination"}:
+            raise ArchiveError("Each archive mapping must contain only role_id, source, and destination.")
+        role_id = mapping["role_id"]
+        role = role_by_id.get(role_id)
+        if role is None:
+            raise ArchiveError("Archive mapping refers to an unknown logical storage role.")
+        source_rel = _safe_relative(mapping["source"])
+        destination_rel = _safe_relative(mapping["destination"])
+        if (source_rel == destination_rel or source_rel in destination_rel.parents
+                or destination_rel in source_rel.parents):
+            raise ArchiveError("Archive source and destination must be separate, non-overlapping directories.")
+        source_key, destination_key = (role_id, str(source_rel)), (role_id, str(destination_rel))
+        if source_key in seen_sources or destination_key in seen_destinations:
+            raise ArchiveError("Archive mappings cannot reuse a source or destination within the same storage role.")
+        seen_sources.add(source_key)
+        seen_destinations.add(destination_key)
+        _verify_role(role, mountinfo, inventory)
+        root = Path(role["service_path"])
+        source = _check_tree_path(root, source_rel)
+        source_access = os.access(source, os.R_OK | os.X_OK, effective_ids=True)
+        if not source_access:
+            raise ArchiveError("The archive service account cannot read or traverse the source directory.")
+        phone_folders = _phone_directories(source)
+        for phone_name in phone_folders:
+            phone_source = _check_tree_path(root, source_rel / _safe_relative(phone_name))
+            if not os.access(phone_source, os.R_OK | os.X_OK, effective_ids=True):
+                raise ArchiveError("The archive service account cannot read or traverse a phone source directory.")
+        writable_target = _preflight_destination_parent(root, destination_rel)
+        if not os.access(writable_target, os.W_OK | os.X_OK, effective_ids=True):
+            raise ArchiveError("The archive service account cannot create or write the archive destination.")
+        results.append({
+            "role_id": role_id,
+            "status": "ready",
+            "phone_folders": len(phone_folders),
+            "source": str(source_rel),
+            "destination": str(destination_rel),
+            "destination_parent_writable": str(writable_target.relative_to(root)),
+        })
+    return {"status": "ready", "mappings": results}

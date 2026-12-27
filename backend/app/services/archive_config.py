@@ -61,7 +61,7 @@ class ArchiveConfigStore:
         except OSError as exc:
             raise ArchiveConfigStoreError("Archive configuration directory is unavailable.") from exc
         if (not stat.S_ISDIR(info.st_mode) or stat.S_ISLNK(info.st_mode)
-                or info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) & 0o077):
+                or info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) & 0o022):
             raise ArchiveConfigStoreError("Archive configuration directory ownership or permissions are unsafe.")
         return parent
 
@@ -118,7 +118,7 @@ class ArchiveConfigStore:
             payload = json.dumps(
                 {"schema_version": 1, "mappings": mappings},
                 indent=2, sort_keys=True,
-            ).encode("utf-8") + b"\\n"
+            ).encode("utf-8") + b"\n"
             if len(payload) > 256 * 1024:
                 raise ArchiveConfigStoreError("Archive configuration exceeds the size limit.")
             fd, name = tempfile.mkstemp(prefix=".archive-config-", dir=parent)

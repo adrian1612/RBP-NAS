@@ -21,6 +21,7 @@ ROLE_PERMISSIONS = {
         "storage.roles.manage",
         "shares.manage",
         "integrations.read",
+        "archive.manage",
         "session.end",
         "system.configure",
         "users.manage",

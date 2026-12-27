@@ -62,7 +62,10 @@ def _run_validator(command, arguments):
 
 def validate_systemd_candidate(path):
     """Run systemd-analyze against a candidate unit without loading or activating it."""
-    candidate = _candidate(path, SYSTEMD_UNIT_DIR, ".service")
+    candidate_path = Path(path)
+    if candidate_path.suffix not in {".service", ".timer"}:
+        raise CandidateValidationError("Only reviewed systemd service and timer candidates are supported.")
+    candidate = _candidate(path, SYSTEMD_UNIT_DIR, candidate_path.suffix)
     return _run_validator(SYSTEMD_ANALYZE, ["verify", str(candidate)])
 
 

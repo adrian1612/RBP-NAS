@@ -239,11 +239,15 @@ def _run_archive_locked(config_path, role_registry_path, *, mountinfo_path,
         destination_rel = _safe_relative(mapping["destination"])
         if _paths_overlap(source_rel, destination_rel):
             raise ArchiveError("Archive source and destination must be separate, non-overlapping directories.")
-        for mapped_role_id, mapped_path in mapped_paths:
-            if mapped_role_id == role_id and (
-                    _paths_overlap(source_rel, mapped_path) or _paths_overlap(destination_rel, mapped_path)):
+        for mapped_uuid, mapped_path in mapped_paths:
+            if mapped_uuid == role["uuid"] and (
+                    _paths_overlap(_role_relative_path(role, source_rel), mapped_path)
+                    or _paths_overlap(_role_relative_path(role, destination_rel), mapped_path)):
                 raise ArchiveError("Archive mappings cannot contain overlapping source or destination trees.")
-        mapped_paths.extend(((role["uuid"], _role_relative_path(role, source_rel)),\n                             (role["uuid"], _role_relative_path(role, destination_rel))))
+        mapped_paths.extend((
+            (role["uuid"], _role_relative_path(role, source_rel)),
+            (role["uuid"], _role_relative_path(role, destination_rel)),
+        ))
         root = Path(role["service_path"])
         source = _check_tree_path(root, source_rel)
         destination = _check_tree_path(root, destination_rel, create=True)
@@ -357,11 +361,15 @@ def preflight_archive_mappings(mappings, role_registry_path, *, mountinfo_path="
             raise ArchiveError("Archive mappings cannot reuse a source or destination within the same storage role.")
         seen_sources.add(source_key)
         seen_destinations.add(destination_key)
-        for mapped_role_id, mapped_path in mapped_paths:
-            if mapped_role_id == role_id and (
-                    _paths_overlap(source_rel, mapped_path) or _paths_overlap(destination_rel, mapped_path)):
+        for mapped_uuid, mapped_path in mapped_paths:
+            if mapped_uuid == role["uuid"] and (
+                    _paths_overlap(_role_relative_path(role, source_rel), mapped_path)
+                    or _paths_overlap(_role_relative_path(role, destination_rel), mapped_path)):
                 raise ArchiveError("Archive mappings cannot contain overlapping source or destination trees.")
-        mapped_paths.extend(((role["uuid"], _role_relative_path(role, source_rel)),\n                             (role["uuid"], _role_relative_path(role, destination_rel))))
+        mapped_paths.extend((
+            (role["uuid"], _role_relative_path(role, source_rel)),
+            (role["uuid"], _role_relative_path(role, destination_rel)),
+        ))
         _verify_role(role, mountinfo, inventory)
         root = Path(role["service_path"])
         source = _check_tree_path(root, source_rel)

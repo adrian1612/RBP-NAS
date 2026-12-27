@@ -112,6 +112,7 @@ class ArchiveConfigStore:
         except OSError as exc:
             raise ArchiveConfigStoreError("Archive configuration lock is unavailable or unsafe.") from exc
         temporary = None
+        backup_temporary = None
         try:
             lock_info = os.fstat(lock_fd)
             if (not stat.S_ISREG(lock_info.st_mode) or lock_info.st_uid != os.geteuid()
@@ -144,13 +145,14 @@ class ArchiveConfigStore:
                         or stat.S_IMODE(backup_info.st_mode) != 0o600):
                     raise ArchiveConfigStoreError("Existing archive configuration backup is not a private service-owned file.")
                 backup_fd, backup_name = tempfile.mkstemp(prefix=".archive-config-backup-", dir=parent)
-                backup_temp = Path(backup_name)
+                backup_temporary = Path(backup_name)
                 with os.fdopen(backup_fd, "wb") as stream:
                     stream.write(self.path.read_bytes())
                     stream.flush()
                     os.fsync(stream.fileno())
-                os.chmod(backup_temp, 0o600)
-                os.replace(backup_temp, backup_path)
+                os.chmod(backup_temporary, 0o600)
+                os.replace(backup_temporary, backup_path)
+                backup_temporary = None
             fd, name = tempfile.mkstemp(prefix=".archive-config-", dir=parent)
             temporary = Path(name)
             with os.fdopen(fd, "wb") as stream:
@@ -169,6 +171,13 @@ class ArchiveConfigStore:
         except OSError as exc:
             raise ArchiveConfigStoreError("Unable to persist archive configuration safely.") from exc
         finally:
+            if backup_temporary is not None:
+                try:
+                    backup_temporary.unlink()
+                except FileNotFoundError:
+                    pass
+                except OSError:
+                    pass
             if temporary is not None:
                 try:
                     temporary.unlink()

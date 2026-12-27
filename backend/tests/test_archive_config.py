@@ -87,3 +87,16 @@ def test_mapping_validation_rejects_cross_mapping_tree_overlap():
     ]
     with pytest.raises(ArchiveConfigStoreError, match="overlapping source or destination"):
         validate_mappings(overlapping, [ROLE])
+
+
+def test_mapping_validation_rejects_overlap_between_roles_on_same_backing_uuid():
+    roles = [
+        {"role_id": "photos-root", "uuid": "SAME-UUID", "dataset": "Homelab"},
+        {"role_id": "photos-archive", "uuid": "SAME-UUID", "dataset": "Homelab/archive"},
+    ]
+    mappings = [
+        {"role_id": "photos-root", "source": "sync", "destination": "archive"},
+        {"role_id": "photos-archive", "source": "phone-copies", "destination": "backup"},
+    ]
+    with pytest.raises(ArchiveConfigStoreError, match="overlapping source or destination"):
+        validate_mappings(mappings, roles)

@@ -58,6 +58,11 @@ def _read_config(path):
     return data["mappings"]
 
 
+def _paths_overlap(left, right):
+    """Return true when two relative directory trees are equal or nested."""
+    return left == right or left in right.parents or right in left.parents
+
+
 def _safe_relative(value):
     if not isinstance(value, str) or not value or value.startswith("/") or "\\\\" in value or "\x00" in value:
         raise ArchiveError("Archive mapping paths must be non-empty relative paths.")
@@ -215,6 +220,7 @@ def _run_archive_locked(config_path, role_registry_path, *, mountinfo_path,
         raise ArchiveError("Kernel mount information is unavailable.") from exc
     inventory = _block_inventory(command_runner)
     results = []
+    mapped_paths = []
     for mapping in mappings:
         if not isinstance(mapping, dict) or set(mapping) != {"role_id", "source", "destination"}:
             raise ArchiveError("Each archive mapping must contain only role_id, source, and destination.")
@@ -225,8 +231,13 @@ def _run_archive_locked(config_path, role_registry_path, *, mountinfo_path,
         _verify_role(role, mountinfo, inventory)
         source_rel = _safe_relative(mapping["source"])
         destination_rel = _safe_relative(mapping["destination"])
-        if source_rel == destination_rel or source_rel in destination_rel.parents or destination_rel in source_rel.parents:
+        if _paths_overlap(source_rel, destination_rel):
             raise ArchiveError("Archive source and destination must be separate, non-overlapping directories.")
+        for mapped_role_id, mapped_path in mapped_paths:
+            if mapped_role_id == role_id and (
+                    _paths_overlap(source_rel, mapped_path) or _paths_overlap(destination_rel, mapped_path)):
+                raise ArchiveError("Archive mappings cannot contain overlapping source or destination trees.")
+        mapped_paths.extend(((role_id, source_rel), (role_id, destination_rel)))
         root = Path(role["service_path"])
         source = _check_tree_path(root, source_rel)
         destination = _check_tree_path(root, destination_rel, create=True)
@@ -314,6 +325,7 @@ def preflight_archive_mappings(mappings, role_registry_path, *, mountinfo_path="
     inventory = _block_inventory(command_runner)
     results = []
     seen_sources, seen_destinations = set(), set()
+    mapped_paths = []
     for mapping in mappings:
         if not isinstance(mapping, dict) or set(mapping) != {"role_id", "source", "destination"}:
             raise ArchiveError("Each archive mapping must contain only role_id, source, and destination.")
@@ -323,9 +335,13 @@ def preflight_archive_mappings(mappings, role_registry_path, *, mountinfo_path="
             raise ArchiveError("Archive mapping refers to an unknown logical storage role.")
         source_rel = _safe_relative(mapping["source"])
         destination_rel = _safe_relative(mapping["destination"])
-        if (source_rel == destination_rel or source_rel in destination_rel.parents
-                or destination_rel in source_rel.parents):
+        if _paths_overlap(source_rel, destination_rel):
             raise ArchiveError("Archive source and destination must be separate, non-overlapping directories.")
+        for mapped_role_id, mapped_path in mapped_paths:
+            if mapped_role_id == role_id and (
+                    _paths_overlap(source_rel, mapped_path) or _paths_overlap(destination_rel, mapped_path)):
+                raise ArchiveError("Archive mappings cannot contain overlapping source or destination trees.")
+        mapped_paths.extend(((role_id, source_rel), (role_id, destination_rel)))
         source_key, destination_key = (role_id, str(source_rel)), (role_id, str(destination_rel))
         if source_key in seen_sources or destination_key in seen_destinations:
             raise ArchiveError("Archive mappings cannot reuse a source or destination within the same storage role.")

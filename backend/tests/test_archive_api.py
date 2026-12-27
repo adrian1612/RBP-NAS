@@ -97,3 +97,18 @@ def test_archive_mapping_changes_require_csrf_and_admin_capability(tmp_path, mon
     client, _, _ = _archive_client(tmp_path, monkeypatch, lambda *_a, **_k: {"status": "ready", "mappings": []})
     response = client.post("/api/integrations/archive/preview", json={"mappings": [MAPPING]})
     assert response.status_code == 403
+
+
+def test_archive_mapping_management_is_denied_to_operator_role(tmp_path, monkeypatch):
+    client, csrf, _ = _archive_client(
+        tmp_path, monkeypatch,
+        lambda *_a, **_k: {"status": "ready", "mappings": []},
+    )
+    with client.session_transaction() as session:
+        session["role"] = "operator"
+    response = client.post(
+        "/api/integrations/archive/preview", json={"mappings": [MAPPING]},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert response.status_code == 403
+    assert response.get_json()["required_permission"] == "archive.manage"

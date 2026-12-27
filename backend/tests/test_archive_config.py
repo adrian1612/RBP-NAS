@@ -77,3 +77,13 @@ def test_archive_config_store_refuses_non_private_existing_file(tmp_path):
         store.read()
     with pytest.raises(ArchiveConfigStoreError, match="private service-owned"):
         store.write(MAPPINGS)
+
+
+def test_mapping_validation_rejects_cross_mapping_tree_overlap():
+    overlapping = [
+        MAPPINGS[0],
+        {"role_id": "family-photos", "source": "Homelab/archive",
+         "destination": "Homelab/backup"},
+    ]
+    with pytest.raises(ArchiveConfigStoreError, match="overlapping source or destination"):
+        validate_mappings(overlapping, [ROLE])

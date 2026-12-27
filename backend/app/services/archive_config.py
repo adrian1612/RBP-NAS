@@ -10,7 +10,7 @@ import stat
 import tempfile
 from pathlib import Path
 
-from .archive import ArchiveError, _paths_overlap, _safe_relative
+from .archive import ArchiveError, _paths_overlap, _role_relative_path, _safe_relative
 
 
 class ArchiveConfigStoreError(RuntimeError):
@@ -20,7 +20,7 @@ class ArchiveConfigStoreError(RuntimeError):
 def validate_mappings(mappings, roles):
     if not isinstance(mappings, list) or not mappings or len(mappings) > 64:
         raise ArchiveConfigStoreError("Provide between 1 and 64 archive mappings.")
-    role_ids = {item.get("role_id") for item in roles if isinstance(item, dict)}
+    role_by_id = {item.get("role_id"): item for item in roles if isinstance(item, dict)}
     seen_sources, seen_destinations = set(), set()
     mapped_paths = []
     normalized = []
@@ -28,7 +28,7 @@ def validate_mappings(mappings, roles):
         if not isinstance(mapping, dict) or set(mapping) != {"role_id", "source", "destination"}:
             raise ArchiveConfigStoreError("Each mapping must contain only role_id, source, and destination.")
         role_id = mapping.get("role_id")
-        if not isinstance(role_id, str) or role_id not in role_ids:
+        if not isinstance(role_id, str) or role_id not in role_by_id:
             raise ArchiveConfigStoreError("Select an existing logical storage role for every mapping.")
         try:
             source = _safe_relative(mapping.get("source"))
@@ -42,11 +42,17 @@ def validate_mappings(mappings, roles):
             raise ArchiveConfigStoreError("Archive mappings cannot reuse a source or destination within the same storage role.")
         seen_sources.add(source_key)
         seen_destinations.add(destination_key)
-        for mapped_role_id, mapped_path in mapped_paths:
-            if mapped_role_id == role_id and (
-                    _paths_overlap(source, mapped_path) or _paths_overlap(destination, mapped_path)):
+        role = role_by_id[role_id]
+        backing_uuid = role.get("uuid", role_id)
+        for mapped_uuid, mapped_path in mapped_paths:
+            if mapped_uuid == backing_uuid and (
+                    _paths_overlap(_role_relative_path(role, source), mapped_path)
+                    or _paths_overlap(_role_relative_path(role, destination), mapped_path)):
                 raise ArchiveConfigStoreError("Archive mappings cannot contain overlapping source or destination trees.")
-        mapped_paths.extend(((role_id, source), (role_id, destination)))
+        mapped_paths.extend((
+            (backing_uuid, _role_relative_path(role, source)),
+            (backing_uuid, _role_relative_path(role, destination)),
+        ))
         normalized.append({"role_id": role_id, "source": str(source), "destination": str(destination)})
     return normalized
 

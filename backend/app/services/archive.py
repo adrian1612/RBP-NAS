@@ -63,6 +63,12 @@ def _paths_overlap(left, right):
     return left == right or left in right.parents or right in left.parents
 
 
+def _role_relative_path(role, relative):
+    """Resolve a role-relative path into its logical location on the backing volume."""
+    dataset = role.get("dataset") or ""
+    return (Path(dataset) / relative) if dataset else relative
+
+
 def _safe_relative(value):
     if not isinstance(value, str) or not value or value.startswith("/") or "\\\\" in value or "\x00" in value:
         raise ArchiveError("Archive mapping paths must be non-empty relative paths.")
@@ -237,7 +243,7 @@ def _run_archive_locked(config_path, role_registry_path, *, mountinfo_path,
             if mapped_role_id == role_id and (
                     _paths_overlap(source_rel, mapped_path) or _paths_overlap(destination_rel, mapped_path)):
                 raise ArchiveError("Archive mappings cannot contain overlapping source or destination trees.")
-        mapped_paths.extend(((role_id, source_rel), (role_id, destination_rel)))
+        mapped_paths.extend(((role["uuid"], _role_relative_path(role, source_rel)),\n                             (role["uuid"], _role_relative_path(role, destination_rel))))
         root = Path(role["service_path"])
         source = _check_tree_path(root, source_rel)
         destination = _check_tree_path(root, destination_rel, create=True)
@@ -355,7 +361,7 @@ def preflight_archive_mappings(mappings, role_registry_path, *, mountinfo_path="
             if mapped_role_id == role_id and (
                     _paths_overlap(source_rel, mapped_path) or _paths_overlap(destination_rel, mapped_path)):
                 raise ArchiveError("Archive mappings cannot contain overlapping source or destination trees.")
-        mapped_paths.extend(((role_id, source_rel), (role_id, destination_rel)))
+        mapped_paths.extend(((role["uuid"], _role_relative_path(role, source_rel)),\n                             (role["uuid"], _role_relative_path(role, destination_rel))))
         _verify_role(role, mountinfo, inventory)
         root = Path(role["service_path"])
         source = _check_tree_path(root, source_rel)

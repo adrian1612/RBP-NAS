@@ -123,3 +123,69 @@ def install_configuration_candidates(systemd_content, sudoers_content, *, confir
         "service_enabled": False,
         "service_started": False,
     }
+
+
+def install_archive_unit_candidates(service_content, timer_content, *, confirmation,
+                                    systemd_dir=validators.SYSTEMD_UNIT_DIR,
+                                    backup_root="/var/lib/rbp-nas-installer-backups"):
+    """Install both archive units transactionally, validated but deliberately disabled."""
+    if confirmation != "INSTALL RBP-NAS ARCHIVE UNITS":
+        raise ConfigurationInstallError(
+            "Explicit owner confirmation required: INSTALL RBP-NAS ARCHIVE UNITS."
+        )
+    contents = {
+        "rbp-nas-archive.service": service_content,
+        "rbp-nas-archive.timer": timer_content,
+    }
+    for name, content in contents.items():
+        if not isinstance(content, str) or not content.strip():
+            raise ConfigurationInstallError(f"{name} candidate must be non-empty text.")
+        if len(content.encode("utf-8")) > validators.MAX_CANDIDATE_BYTES:
+            raise ConfigurationInstallError(f"{name} candidate exceeds the size limit.")
+    systemd_dir = _safe_directory(systemd_dir)
+    targets = {name: systemd_dir / name for name in contents}
+    present = {name: path.exists() or path.is_symlink() for name, path in targets.items()}
+    if any(present.values()):
+        if not all(present.values()):
+            raise ConfigurationInstallError(
+                "Only part of the archive unit pair exists; refusing to repair or overwrite it."
+            )
+        for name, path in targets.items():
+            try:
+                info = path.lstat()
+                if (not stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode)
+                        or stat.S_IMODE(info.st_mode) != 0o644
+                        or path.read_bytes() != contents[name].encode("utf-8")):
+                    raise ConfigurationInstallError(
+                        f"Existing {name} differs from the verified candidate; refusing to overwrite."
+                    )
+                validators.validate_systemd_candidate(path)
+            except validators.CandidateValidationError as exc:
+                raise ConfigurationInstallError(f"Existing {name} validation failed: {exc}") from exc
+        return {
+            "state": "archive-units-already-current",
+            "units": [str(path) for path in targets.values()],
+            "host_modified": False, "systemd_reloaded": False,
+            "timer_enabled": False, "timer_started": False,
+        }
+
+    try:
+        with FileTransaction(
+            backup_root, allowed_roots=(systemd_dir,),
+            metadata={"purpose": "configuration-candidates"},
+        ) as transaction:
+            for name, content in contents.items():
+                path = targets[name]
+                transaction.replace_file(path, content.encode("utf-8"), mode=0o644)
+                validators.validate_systemd_candidate(path)
+            backup = transaction.commit()
+    except (OSError, TransactionError, validators.CandidateValidationError) as exc:
+        raise ConfigurationInstallError(
+            f"Archive unit installation/validation failed ({exc}); rollback was attempted."
+        ) from exc
+    return {
+        "state": "archive-units-installed-inactive",
+        "units": [str(path) for path in targets.values()],
+        "backup": backup,
+        "systemd_reloaded": False, "timer_enabled": False, "timer_started": False,
+    }

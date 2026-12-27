@@ -257,7 +257,7 @@ def _run_archive_locked(config_path, role_registry_path, *, mountinfo_path,
 
 
 def main():
-    config = os.environ.get("NAS_ARCHIVE_CONFIG", "/etc/rbp-nas/archive.json")
+    config = os.environ.get("NAS_ARCHIVE_CONFIG", "/var/lib/rbp-nas/archive.json")
     roles = os.environ.get("NAS_ROLE_REGISTRY_PATH", "/var/lib/rbp-nas/storage-roles.json")
     try:
         result = run_archive(config, roles)

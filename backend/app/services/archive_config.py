@@ -132,6 +132,25 @@ class ArchiveConfigStore:
             ).encode("utf-8") + b"\n"
             if len(payload) > 256 * 1024:
                 raise ArchiveConfigStoreError("Archive configuration exceeds the size limit.")
+            if current is not None:
+                backup_path = self.path.with_name(self.path.name + ".previous")
+                try:
+                    backup_info = backup_path.lstat()
+                except FileNotFoundError:
+                    backup_info = None
+                if backup_info is not None and (
+                        not stat.S_ISREG(backup_info.st_mode) or stat.S_ISLNK(backup_info.st_mode)
+                        or backup_info.st_uid != os.geteuid()
+                        or stat.S_IMODE(backup_info.st_mode) != 0o600):
+                    raise ArchiveConfigStoreError("Existing archive configuration backup is not a private service-owned file.")
+                backup_fd, backup_name = tempfile.mkstemp(prefix=".archive-config-backup-", dir=parent)
+                backup_temp = Path(backup_name)
+                with os.fdopen(backup_fd, "wb") as stream:
+                    stream.write(self.path.read_bytes())
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                os.chmod(backup_temp, 0o600)
+                os.replace(backup_temp, backup_path)
             fd, name = tempfile.mkstemp(prefix=".archive-config-", dir=parent)
             temporary = Path(name)
             with os.fdopen(fd, "wb") as stream:

@@ -10,7 +10,7 @@ import stat
 import tempfile
 from pathlib import Path
 
-from .archive import ArchiveError, _safe_relative
+from .archive import ArchiveError, _paths_overlap, _safe_relative
 
 
 class ArchiveConfigStoreError(RuntimeError):
@@ -22,6 +22,7 @@ def validate_mappings(mappings, roles):
         raise ArchiveConfigStoreError("Provide between 1 and 64 archive mappings.")
     role_ids = {item.get("role_id") for item in roles if isinstance(item, dict)}
     seen_sources, seen_destinations = set(), set()
+    mapped_paths = []
     normalized = []
     for mapping in mappings:
         if not isinstance(mapping, dict) or set(mapping) != {"role_id", "source", "destination"}:
@@ -34,9 +35,13 @@ def validate_mappings(mappings, roles):
             destination = _safe_relative(mapping.get("destination"))
         except ArchiveError as exc:
             raise ArchiveConfigStoreError(str(exc)) from exc
-        if (source == destination or source in destination.parents
-                or destination in source.parents):
+        if _paths_overlap(source, destination):
             raise ArchiveConfigStoreError("Archive source and destination must be separate, non-overlapping directories.")
+        for mapped_role_id, mapped_path in mapped_paths:
+            if mapped_role_id == role_id and (
+                    _paths_overlap(source, mapped_path) or _paths_overlap(destination, mapped_path)):
+                raise ArchiveConfigStoreError("Archive mappings cannot contain overlapping source or destination trees.")
+        mapped_paths.extend(((role_id, source), (role_id, destination)))
         source_key, destination_key = (role_id, str(source)), (role_id, str(destination))
         if source_key in seen_sources or destination_key in seen_destinations:
             raise ArchiveConfigStoreError("Archive mappings cannot reuse a source or destination within the same storage role.")

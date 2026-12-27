@@ -100,3 +100,35 @@ def test_mapping_validation_rejects_overlap_between_roles_on_same_backing_uuid()
     ]
     with pytest.raises(ArchiveConfigStoreError, match="overlapping source or destination"):
         validate_mappings(mappings, roles)
+
+
+def test_archive_config_store_preserves_previous_mapping_before_replacement(tmp_path):
+    state = tmp_path / "state"
+    state.mkdir(mode=0o750)
+    store = ArchiveConfigStore(state / "archive.json")
+    store.write(MAPPINGS)
+    updated = [{"role_id": "family-photos", "source": "Homelab/sync/other",
+                "destination": "Homelab/archive/other"}]
+    store.write(updated)
+    previous = state / "archive.json.previous"
+    assert json.loads(previous.read_text(encoding="utf-8")) == {
+        "schema_version": 1, "mappings": MAPPINGS,
+    }
+    assert previous.stat().st_mode & 0o777 == 0o600
+    assert store.read() == updated
+
+
+def test_archive_config_store_refuses_unsafe_previous_backup(tmp_path):
+    state = tmp_path / "state"
+    state.mkdir(mode=0o750)
+    store = ArchiveConfigStore(state / "archive.json")
+    store.write(MAPPINGS)
+    target = state / "outside"
+    target.write_text("keep")
+    (state / "archive.json.previous").symlink_to(target)
+    updated = [{"role_id": "family-photos", "source": "Homelab/sync/other",
+                "destination": "Homelab/archive/other"}]
+    with pytest.raises(ArchiveConfigStoreError, match="backup is not a private"):
+        store.write(updated)
+    assert store.read() == MAPPINGS
+    assert target.read_text() == "keep"

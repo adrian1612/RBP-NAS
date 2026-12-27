@@ -200,12 +200,14 @@ The runtime phase installs Python packages from the configured package index but
 
 ## 18. Final configuration candidates (validated, inactive)
 
-`installer/configuration.py` transactionally installs and validates the rendered service unit and restricted sudoers policy:
+`installer/configuration.py` transactionally installs and validates the rendered dashboard service unit and restricted sudoers policy. The installer separately installs the archive service/timer pair through its own durable transaction; both units are validated but neither is activated:
 
 - Requires the separate exact confirmation phrase `INSTALL RBP-NAS CONFIGURATION`.
 - Refuses existing `/etc/systemd/system/rbp-nas.service` or existing candidate policy paths rather than overwriting them.
 - Writes the rendered service unit to `/etc/systemd/system/rbp-nas.service` (0644) and validates it with the fixed `systemd-analyze verify` command after the application and virtual environment exist.
 - Writes the sudoers policy to the private candidate directory `/var/lib/rbp-nas-installer-candidates/sudoers/rbp-nas` (0440), outside `/etc/sudoers.d`, and validates it with fixed `visudo -cf`.
+- Separately writes `rbp-nas-archive.service` and `rbp-nas-archive.timer` as a pair under `/etc/systemd/system` through a write-ahead file transaction. Both candidates are checked with `systemd-analyze verify`; a partial pair or modified existing unit is refused. The exact confirmation phrase is `INSTALL RBP-NAS ARCHIVE UNITS`.
+- This archive-unit transaction does not call `systemctl daemon-reload`, `enable`, or `start`. The timer is not enabled by the normal dashboard activation phase. The archive mapping and service-account permission workflow is not yet implemented, so the scheduler must remain disabled.
 - Uses one durable transaction for both candidate files and the private candidate directories. If either validator fails, the unit, policy candidate, and newly-created empty candidate directories are rolled back.
 - Does not place the policy in the live sudoers include directory. This is deliberate: a file placed in `/etc/sudoers.d` may become effective immediately, without a separate activation command.
 - Does not run `systemctl daemon-reload`, copy the sudoers candidate into `/etc/sudoers.d`, run `systemctl enable`, or start/restart the service.
@@ -265,7 +267,7 @@ Service activation is a separate, root-only phase gated by the exact confirmatio
 Example final phase flags (only after reviewing the installation plan and choosing the intended LAN address):
 
 ```sh
-sudo python3 installer/install.py --archive ./rbp-nas.tar.gz --confirm 'INSTALL RBP-NAS' --install-core --install-core-confirm 'INSTALL RBP-NAS CORE FILES' --provision-runtime --runtime-confirm 'PROVISION RBP-NAS PYTHON RUNTIME' --install-config --config-confirm 'INSTALL RBP-NAS CONFIGURATION' --activate --activation-confirm 'ACTIVATE RBP-NAS SERVICES' --listen-address 192.168.1.20
+sudo python3 installer/install.py --archive ./rbp-nas.tar.gz --confirm 'INSTALL RBP-NAS' --install-core --install-core-confirm 'INSTALL RBP-NAS CORE FILES' --provision-runtime --runtime-confirm 'PROVISION RBP-NAS PYTHON RUNTIME' --install-config --config-confirm 'INSTALL RBP-NAS CONFIGURATION' --archive-units-confirm 'INSTALL RBP-NAS ARCHIVE UNITS' --activate --activation-confirm 'ACTIVATE RBP-NAS SERVICES' --listen-address 192.168.1.20
 ```
 
 The command above is documentation only; no live host activation has been run by CI. The private LAN or Tailscale address must actually be assigned to the target host. The default `--listen-address 127.0.0.1` intentionally keeps the service inaccessible from other machines until the owner explicitly opts in.

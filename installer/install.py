@@ -49,7 +49,9 @@ def build_install_plan(archive_path, checksum_path=None, *, username="admin",
         archive_service_template = (Path(__file__).resolve().parents[1] / "deploy/rbp-nas-archive.service.in").read_text(encoding="utf-8")
         archive_timer_template = (Path(__file__).resolve().parents[1] / "deploy/rbp-nas-archive.timer.in").read_text(encoding="utf-8")
         rendered_archive_service = identity.render_systemd_unit(archive_service_template, selected_identity, selected_app_dir)
-        rendered_archive_timer = identity.render_systemd_unit(archive_timer_template, selected_identity, selected_app_dir)
+        rendered_archive_timer = archive_timer_template
+        if "@NAS_" in rendered_archive_timer:
+            raise InstallPlanError("Archive timer template must not contain unresolved identity placeholders.")
         identity_json = identity.render_identity_config(selected_identity)
         sudoers_text = sudoers.render_sudoers_policy(selected_identity.username)
         archive_report = archive.verify_archive(
